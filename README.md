@@ -49,7 +49,8 @@ In solo play either layout works. Gamepads are supported (pad 1 = P1, pad 2 = P2
 zip -qr promo/thunklings-html5.zip index.html favicon.png src assets -x '*.DS_Store' -x 'assets/PROMPTS.md'
 ```
 
-`promo/` holds the itch cover (`itch-cover.jpg`, 630×500 @2x), the social preview
+`promo/` holds the itch theme images (`itch-banner.png`, `itch-bg.jpg`, `itch-embed-bg.jpg`;
+itch shows them at native size), the itch cover (`itch-cover.jpg`, 630×500 @2x), the social preview
 (`og-image.jpg`), the key art and 1920×1080 screenshots.
 
 ## Layout
