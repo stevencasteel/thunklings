@@ -2,7 +2,7 @@
 
 ![Thunklings key art](promo/key-art.jpg)
 
-**Play it:** [stevencasteel.github.io/thunklings](https://stevencasteel.github.io/thunklings/)
+**Play it:** [itch.io](https://stevencasteel.itch.io/thunklings) · [GitHub Pages](https://stevencasteel.github.io/thunklings/)
 
 A single-screen, bonk-from-below arena platformer: the *Mario Bros.* (1983) /
 *Bonkheads* (1997) formula distilled into one realm, 12 waves and a boss, with
@@ -39,6 +39,18 @@ In solo play either layout works. Gamepads are supported (pad 1 = P1, pad 2 = P2
 * A kicked critter knocks out anything it hits. Chained kicks score ×2, ×4, ×8.
 * The **Quake Stone** in the center flips every grounded critter (3 charges).
 * Collect glimmers and spend them in the shop after waves 3, 8 and 11.
+
+## Publishing
+
+* **GitHub Pages** serves `main` from the repo root, so pushing `main` updates it.
+* **itch.io**: build the upload zip and replace the HTML5 file on the itch edit page:
+
+```bash
+zip -qr promo/thunklings-html5.zip index.html favicon.png src assets -x '*.DS_Store' -x 'assets/PROMPTS.md'
+```
+
+`promo/` holds the itch cover (`itch-cover.jpg`, 630×500 @2x), the social preview
+(`og-image.jpg`), the key art and 1920×1080 screenshots.
 
 ## Layout
 
