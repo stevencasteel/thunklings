@@ -1,0 +1,82 @@
+// Keyboard + gamepad. Edge-triggered "pressed" flags are consumed once per fixed update.
+(function () {
+  const G = window.G;
+  const down = new Set();
+  const pressed = new Set();
+
+  const BIND = [
+    { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], jump: ['KeyW', 'Space', 'KeyJ'] },
+    { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], jump: ['ArrowUp', 'Enter', 'Numpad0', 'Slash'] },
+  ];
+  const BLOCK = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space']);
+
+  window.addEventListener('keydown', (e) => {
+    if (BLOCK.has(e.code)) e.preventDefault();
+    if (!down.has(e.code)) pressed.add(e.code);
+    down.add(e.code);
+    G.Audio && G.Audio.init();
+  });
+  window.addEventListener('keyup', (e) => down.delete(e.code));
+  window.addEventListener('blur', () => down.clear());
+  window.addEventListener('pointerdown', () => G.Audio && G.Audio.init());
+
+  // gamepads
+  const pad = [{}, {}], padPrev = [{}, {}];
+  function readPads() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let slot = 0;
+    for (let i = 0; i < pads.length && slot < 2; i++) {
+      const p = pads[i];
+      if (!p || !p.connected) continue;
+      padPrev[slot] = pad[slot];
+      const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
+      const b = (n) => !!(p.buttons[n] && p.buttons[n].pressed);
+      pad[slot] = {
+        left: ax < -0.4 || b(14), right: ax > 0.4 || b(15),
+        up: ay < -0.5 || b(12), down: ay > 0.5 || b(13),
+        jump: b(0) || b(1), start: b(9), back: b(8),
+      };
+      if (Object.values(pad[slot]).some(Boolean)) G.Audio && G.Audio.init();
+      slot++;
+    }
+    for (; slot < 2; slot++) { padPrev[slot] = pad[slot]; pad[slot] = {}; }
+  }
+  const padPressed = (i, k) => !!pad[i][k] && !padPrev[i][k];
+
+  const any = (codes) => codes.some((c) => down.has(c));
+  const anyPressed = (codes) => codes.some((c) => pressed.has(c));
+
+  G.Input = {
+    poll: readPads,
+    endFrame() { pressed.clear(); for (let i = 0; i < 2; i++) padPrev[i] = pad[i]; },
+    key: (code) => pressed.has(code),
+    // solo: player 1 accepts both keyboard layouts
+    player(i, solo) {
+      const sets = solo ? [BIND[0], BIND[1]] : [BIND[i]];
+      const r = { left: false, right: false, down: false, jump: false, jumpPressed: false };
+      for (const s of sets) {
+        r.left ||= any(s.left); r.right ||= any(s.right); r.down ||= any(s.down);
+        r.jump ||= any(s.jump); r.jumpPressed ||= anyPressed(s.jump);
+      }
+      const pads = solo ? [0, 1] : [i];
+      for (const pi of pads) {
+        const p = pad[pi];
+        r.left ||= !!p.left; r.right ||= !!p.right; r.down ||= !!p.down;
+        r.jump ||= !!p.jump; r.jumpPressed ||= padPressed(pi, 'jump');
+      }
+      return r;
+    },
+    menu() {
+      const pp = (k) => padPressed(0, k) || padPressed(1, k);
+      return {
+        up: anyPressed(['KeyW', 'ArrowUp']) || pp('up'),
+        down: anyPressed(['KeyS', 'ArrowDown']) || pp('down'),
+        left: anyPressed(['KeyA', 'ArrowLeft']) || pp('left'),
+        right: anyPressed(['KeyD', 'ArrowRight']) || pp('right'),
+        confirm: anyPressed(['Space', 'Enter', 'KeyJ']) || pp('jump') || pp('start'),
+        back: anyPressed(['Escape', 'Backspace']) || pp('back'),
+        pause: anyPressed(['Escape', 'KeyP']) || pp('start'),
+      };
+    },
+  };
+})();

@@ -1,0 +1,129 @@
+// Procedural audio: synthesized SFX + a generative chiptune loop. No asset files.
+(function () {
+  const G = window.G;
+  let ctx = null, master, sfxBus, musBus, noiseBuf;
+  let muted = localStorage.getItem('thunk_muted') === '1';
+  let musicMood = null, nextNote = 0, step = 0, timer = null;
+
+  const midi = (m) => 440 * Math.pow(2, (m - 69) / 12);
+
+  function init() {
+    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    ctx = new AC();
+    master = ctx.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ctx.destination);
+    sfxBus = ctx.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(master);
+    musBus = ctx.createGain(); musBus.gain.value = 0.2; musBus.connect(master);
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    timer = setInterval(schedule, 25);
+  }
+
+  function toneAt(t, f, dur, type = 'square', vol = 0.2, f2 = null, bus = sfxBus) {
+    if (!ctx) return;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f, t);
+    if (f2) o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    o.connect(g); g.connect(bus);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  function tone(f, dur, type, vol, f2, delay = 0) { if (ctx) toneAt(ctx.currentTime + delay, f, dur, type, vol, f2); }
+
+  function noiseAt(t, dur, vol = 0.2, freq = 1200, ftype = 'lowpass', bus = sfxBus, f2 = null) {
+    if (!ctx) return;
+    const s = ctx.createBufferSource(); s.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = ftype; f.frequency.setValueAtTime(freq, t);
+    if (f2) f.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    s.connect(f); f.connect(g); g.connect(bus);
+    s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.02);
+  }
+  function noise(dur, vol, freq, ftype, f2, delay = 0) { if (ctx) noiseAt(ctx.currentTime + delay, dur, vol, freq, ftype, sfxBus, f2); }
+
+  const sfx = {
+    jump()   { tone(260, 0.13, 'square', 0.09, 620); },
+    bump()   { noise(0.1, 0.35, 900, 'lowpass', 200); tone(120, 0.12, 'triangle', 0.35, 55); },
+    bonk()   { tone(520, 0.06, 'square', 0.12, 260); tone(780, 0.08, 'triangle', 0.1, 390, 0.03); },
+    kick(n = 1) { const b = 330 * Math.pow(1.19, Math.min(n - 1, 8)); tone(b, 0.09, 'square', 0.14, b * 2); tone(b * 1.5, 0.12, 'square', 0.1, b * 3, 0.05); },
+    coin()   { tone(1318, 0.06, 'square', 0.08); tone(1760, 0.14, 'square', 0.08, null, 0.06); },
+    gem()    { [0, 4, 7, 12].forEach((s, i) => tone(midi(76 + s), 0.12, 'triangle', 0.15, null, i * 0.05)); },
+    hurt()   { tone(440, 0.4, 'sawtooth', 0.16, 70); noise(0.3, 0.2, 2000, 'lowpass', 200); },
+    shield() { tone(900, 0.2, 'sine', 0.2, 300); noise(0.15, 0.15, 3000, 'highpass'); },
+    quake()  { noise(0.8, 0.6, 300, 'lowpass', 40); tone(70, 0.7, 'sawtooth', 0.3, 30); },
+    stomp()  { noise(0.45, 0.5, 400, 'lowpass', 50); tone(60, 0.4, 'square', 0.25, 30); },
+    wake()   { tone(200, 0.15, 'square', 0.08, 400); },
+    angry()  { tone(300, 0.08, 'sawtooth', 0.12, 500); tone(300, 0.08, 'sawtooth', 0.12, 500, 0.09); },
+    shatter(){ noise(0.25, 0.3, 4000, 'highpass'); tone(1800, 0.15, 'triangle', 0.1, 900); },
+    snuff()  { noise(0.25, 0.25, 1500, 'bandpass', 300); },
+    splat()  { tone(180, 0.2, 'sine', 0.3, 60); noise(0.12, 0.2, 600); },
+    burrow() { noise(0.2, 0.12, 500, 'lowpass', 150); },
+    swoop()  { noise(0.35, 0.12, 800, 'bandpass', 2400); },
+    select() { tone(660, 0.05, 'square', 0.08); },
+    buy()    { [0, 7, 12].forEach((s, i) => tone(midi(72 + s), 0.1, 'square', 0.1, null, i * 0.06)); },
+    deny()   { tone(150, 0.15, 'square', 0.12, 110); },
+    oneUp()  { [0, 4, 7, 12, 16].forEach((s, i) => tone(midi(72 + s), 0.1, 'square', 0.1, null, i * 0.07)); },
+    waveStart() { [0, 3, 7, 10, 12].forEach((s, i) => tone(midi(64 + s), 0.12, 'square', 0.09, null, i * 0.08)); },
+    clear()  { [0, 4, 7, 12, 7, 12, 16].forEach((s, i) => tone(midi(67 + s), 0.14, 'square', 0.1, null, i * 0.09)); },
+    roar()   { tone(90, 0.9, 'sawtooth', 0.3, 45); noise(0.9, 0.35, 700, 'bandpass', 150); },
+    bossHit(){ tone(200, 0.5, 'square', 0.25, 40); noise(0.4, 0.4, 1200, 'lowpass', 100); },
+    bossDie(){ for (let i = 0; i < 8; i++) { noise(0.4, 0.3, 800 - i * 60, 'lowpass', 60, i * 0.18); tone(120 - i * 8, 0.3, 'sawtooth', 0.15, 40, i * 0.18); } },
+    gameOver() { [12, 7, 3, 0].forEach((s, i) => tone(midi(60 + s), 0.3, 'triangle', 0.18, null, i * 0.25)); },
+    pause()  { tone(880, 0.06, 'square', 0.07); tone(660, 0.06, 'square', 0.07, null, 0.06); },
+  };
+
+  // ---------- generative music ----------
+  const MOODS = {
+    title:  { tempo: 96,  roots: [45, 41, 48, 43], qual: [0, 1, 1, 1], arp: 'triangle', bass: 'triangle', hat: false },
+    play:   { tempo: 124, roots: [45, 41, 48, 43], qual: [0, 1, 1, 1], arp: 'square', bass: 'triangle', hat: true },
+    bonus:  { tempo: 140, roots: [48, 53, 55, 48], qual: [1, 1, 1, 1], arp: 'square', bass: 'square', hat: true },
+    boss:   { tempo: 146, roots: [45, 46, 45, 44], qual: [0, 0, 0, 2], arp: 'sawtooth', bass: 'sawtooth', hat: true },
+    shop:   { tempo: 104, roots: [48, 45, 41, 43], qual: [1, 0, 1, 1], arp: 'triangle', bass: 'triangle', hat: false },
+  };
+  const CHORD = [[0, 3, 7, 12], [0, 4, 7, 12], [0, 3, 6, 9]];
+  const ARP_PAT = [0, 1, 2, 3, 2, 1, 2, 3];
+
+  function schedule() {
+    if (!ctx || !musicMood) return;
+    const m = MOODS[musicMood];
+    const tempo = m.tempo + (G.Game ? G.Game.musicBoost || 0 : 0);
+    const stepDur = 60 / tempo / 4;
+    if (nextNote < ctx.currentTime) nextNote = ctx.currentTime + 0.05;
+    while (nextNote < ctx.currentTime + 0.12) {
+      const s = step % 16, bar = Math.floor(step / 16) % 4;
+      const root = m.roots[bar], ch = CHORD[m.qual[bar]];
+      if (s === 0 || s === 8) toneAt(nextNote, midi(root - 12), stepDur * 3.5, m.bass, 0.32, null, musBus);
+      if (s === 6 || s === 14) toneAt(nextNote, midi(root), stepDur * 1.5, m.bass, 0.22, null, musBus);
+      if (s % 2 === 0) {
+        const n = root + 12 + ch[ARP_PAT[(s / 2 + bar) % 8]];
+        toneAt(nextNote, midi(n), stepDur * 1.6, m.arp, 0.07, null, musBus);
+      }
+      if (m.hat && s % 2 === 1) noiseAt(nextNote, 0.03, s % 4 === 3 ? 0.06 : 0.03, 7000, 'highpass', musBus);
+      if (m.hat && (s === 4 || s === 12)) noiseAt(nextNote, 0.09, 0.12, 1800, 'bandpass', musBus);
+      // little lead motif on bar 3
+      if (bar === 3 && (s === 0 || s === 3 || s === 6 || s === 10)) {
+        toneAt(nextNote, midi(root + 24 + ch[[2, 1, 0, 3][(s / 3) | 0] || 0]), stepDur * 2, 'square', 0.05, null, musBus);
+      }
+      nextNote += stepDur;
+      step++;
+    }
+  }
+
+  G.Audio = {
+    init,
+    sfx: new Proxy(sfx, { get: (o, k) => (...a) => { if (ctx && !muted && o[k]) o[k](...a); } }),
+    music(mood) { if (mood !== musicMood) { musicMood = mood; step = 0; } },
+    toggleMute() {
+      muted = !muted;
+      localStorage.setItem('thunk_muted', muted ? '1' : '0');
+      if (master) master.gain.value = muted ? 0 : 0.5;
+      return muted;
+    },
+    get muted() { return muted; },
+  };
+})();
