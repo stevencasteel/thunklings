@@ -40,3 +40,23 @@ thick dark outline.*
 6. **Strips**: full-width seamless mossy brick ledge (thin) and three-row mauve brick floor.
 7. **Logo**: "THUNKLINGS" in chunky amber stone letters, purple outline, crystals,
    stone helmet resting on the U.
+
+## Animation frames (`sprites/anim/`)
+
+Generated in a second chat ("Hero Animation Sprite Sheet Design"), attaching the
+original sheets from `art-source/ref/` as design references. Same green-screen rules.
+
+| Sheet | Frames | Split with |
+|---|---|---|
+| P1 hero | run ×4, idle ×2 (breath/blink), jump, fall | uniform scale, 170 px |
+| P2 hero | "redraw the same sheet recolored teal" | same |
+| Grub + Quillback | walk ×4, dazed (belly-up) each | `ROWFIT=1`, 128 px |
+| Stingwing + Tunneler | fly ×4 / walk ×4, dazed | `ROWFIT=1` |
+| Dangler + Splitblob | fly ×4 + hang (upside-down perch) / squash-hop ×4 + dazed puddle | `ROWFIT=1` |
+| Rimecrawler + Cinderwisp | walk ×4 + dazed / flame flicker ×4 + smoke puff | `ROWFIT=1` |
+| Gorgemaw | walk ×3, spit, leap, dazed | uniform scale, then ×0.7 |
+
+Notes: the hero "run1" frame came back as a standing pose, so the run cycle is
+`run2, run3, run4, run3` from the sheet (renamed 1-4). The bat's hang frame had a
+perch stick drawn above it, which was cropped off. The blob's size reference is
+`walk2` (walk1 is the squashed pose).

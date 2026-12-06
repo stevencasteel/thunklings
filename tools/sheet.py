@@ -41,6 +41,8 @@ for sl, a in cands:
     cur.append(sl); last = cy
 rows.append(cur)
 ordered = [sl for row in rows for sl in sorted(row, key=lambda s: s[1].start)]
+row_of = [ri for ri, row in enumerate(rows) for _ in row]
+row_ref = {}
 print(f'found {len(ordered)} sprites in {len(rows)} rows: {[len(r) for r in rows]}')
 
 ref_h = None
@@ -63,6 +65,10 @@ for i, sl in enumerate(ordered):
     if ref_h is None: ref_h = img.height
     k = target_h / ref_h
     if os.environ.get('FIT'): k = target_h / max(img.width, img.height)
+    if os.environ.get('ROWFIT'):
+        ri = row_of[i]
+        if ri not in row_ref: row_ref[ri] = max(img.width, img.height)
+        k = target_h / row_ref[ri]
     th = max(1, round(img.height * k))
     tw = max(1, round(img.width * k))
     img = img.resize((tw, th), Image.LANCZOS)

@@ -15,11 +15,28 @@
     boss: S + 'boss.png', log: S + 'log.png', quake: S + 'quake.png', coin: S + 'coin.png', bubble: S + 'bubble.png',
     gem_shield: S + 'gem_shield.png', gem_swift: S + 'gem_swift.png', gem_mega: S + 'gem_mega.png', gem_quake: S + 'gem_quake.png',
   };
+  // Animation frames: assets/sprites/anim/<key>_<frame>.png. Any missing frame set
+  // falls back to the single static sprite above (and its procedural motion).
+  const WALK = ['walk1', 'walk2', 'walk3', 'walk4', 'dazed'];
+  const ANIM = {
+    p1: ['run1', 'run2', 'run3', 'run4', 'idle1', 'idle2', 'jump', 'fall'],
+    p2: ['run1', 'run2', 'run3', 'run4', 'idle1', 'idle2', 'jump', 'fall'],
+    grub: WALK, quill: WALK, mole: WALK, rime: WALK, blob: WALK,
+    sting: ['fly1', 'fly2', 'fly3', 'fly4', 'dazed'],
+    bat: ['fly1', 'fly2', 'fly3', 'fly4', 'hang'],
+    wisp: ['fx1', 'fx2', 'fx3', 'fx4', 'puff'],
+    boss: ['walk1', 'walk2', 'walk3', 'spit', 'leap', 'dazed'],
+  };
+  for (const [k, frames] of Object.entries(ANIM)) for (const f of frames) LIST[`${k}_${f}`] = `${S}anim/${k}_${f}.png`;
+  const has = (k, f) => !!IMG[`${k}_${f}`];
+  const fr = (k, f) => IMG[`${k}_${f}`];
+  const cycle = (k, base, n, phase) => { const f = `${base}${(Math.floor(phase) % n + n) % n + 1}`; return has(k, f) ? f : null; };
+
   const IMG = (G.IMG = {});
   for (const [k, src] of Object.entries(LIST)) {
     const im = new Image();
     im.onload = () => { IMG[k] = im; };
-    im.onerror = () => console.warn('[thunk] missing asset, using procedural art:', src);
+    im.onerror = () => { if (!src.includes('/anim/')) console.warn('[thunk] missing asset, using procedural art:', src); };
     im.src = src;
   }
 
@@ -111,18 +128,31 @@
     const pre = p.idx ? 'p2' : 'p1';
     if (!IMG[pre + '_idle']) return basePlayer(c, p, t);
     const moving = p.onGround && Math.abs(p.vx) > 12;
-    let fr = 'idle';
-    if (p.dead) fr = 'dead';
-    else if (!p.onGround) fr = p.vy < 0 ? 'jump' : 'run';
-    else if (moving) fr = Math.floor(p.anim / 10) % 2 ? 'run' : 'idle';
-    const im = IMG[pre + '_' + fr] || IMG[pre + '_idle'];
-    const f = 21 / IMG[pre + '_idle'].height;
+    const animated = has(pre, 'idle1') && has(pre, 'run1');
+    let im, f;
+    if (animated) {
+      let name;
+      if (p.dead) name = null;
+      else if (!p.onGround) name = p.vy < 0 ? 'jump' : 'fall';
+      else if (moving) name = cycle(pre, 'run', 4, p.anim / 8);
+      else name = (t + p.idx * 0.7) % 2.6 > 2.45 ? 'idle2' : (t % 1.2 < 0.6 ? 'idle1' : 'idle2');
+      im = name && has(pre, name) ? fr(pre, name) : IMG[pre + '_dead'];
+      f = 21 / fr(pre, 'idle1').height;
+      if (p.dead) f = 21 / IMG[pre + '_idle'].height;
+    } else {
+      let name = 'idle';
+      if (p.dead) name = 'dead';
+      else if (!p.onGround) name = p.vy < 0 ? 'jump' : 'run';
+      else if (moving) name = Math.floor(p.anim / 10) % 2 ? 'run' : 'idle';
+      im = IMG[pre + '_' + name] || IMG[pre + '_idle'];
+      f = 21 / IMG[pre + '_idle'].height;
+    }
     const dw = im.width * f, dh = im.height * f;
     const blink = p.invuln > 0 && !p.dead && Math.floor(t * 18) % 2 === 0;
     c.save();
     c.translate(p.x + p.w / 2, p.y + p.h);
     if (p.dead) { c.translate(0, -p.h / 2); c.rotate(Math.min(Math.PI, p.deathT * 8)); c.translate(0, p.h / 2); }
-    if (moving) c.translate(0, -Math.abs(Math.sin(p.anim * 0.16)) * 1.2);
+    if (moving && !animated) c.translate(0, -Math.abs(Math.sin(p.anim * 0.16)) * 1.2);
     c.scale(p.facing * p.sx, p.sy);
     if (blink) c.globalAlpha = 0.35;
     c.drawImage(im, -dw / 2, -dh + 1, dw, dh);
@@ -146,26 +176,42 @@
     const dazed = e.state === 'dazed';
     const ti = Math.min(3, (e.tier || 0) + (e.angry ? 1 : 0) + (e.frenzy ? 1 : 0));
     const white = (e.flash > 0 && Math.floor(t * 30) % 2 === 0) || (dazed && e.dazeT < 1.5 && Math.floor(t * 12) % 2 === 0);
-    let im = IMG[key];
-    if (white) im = tint(key, '#ffffff', 0.75);
-    else if (TIER_TINT[ti]) im = tint(key, TIER_TINT[ti][0], TIER_TINT[ti][1]);
-    const dh = SPEC[e.type] || 13, dw = dh * im.width / im.height;
+    // pick an animation frame if this creature has frames
+    let akey = key, hang = false, framed = false;
+    const fast = 1 + 0.28 * ti;
+    if (has(key, 'walk1') || has(key, 'fly1') || has(key, 'fx1')) {
+      let name = null;
+      if (dazed || e.state === 'kicked') name = has(key, 'dazed') ? 'dazed' : null;
+      else if (e.type === 'bat') name = e.state === 'perch' && has(key, 'hang') ? 'hang' : cycle(key, 'fly', 4, t * 14 + e.anim);
+      else if (e.type === 'sting') name = cycle(key, 'fly', 4, t * 18 + e.anim * 3);
+      else name = cycle(key, 'walk', 4, e.anim * 7 * fast * (e.type === 'mini' ? 1.6 : 1));
+      if (!name && (dazed || e.state === 'kicked')) name = cycle(key, e.type === 'bat' || e.type === 'sting' ? 'fly' : 'walk', 4, 0);
+      if (name) { akey = `${key}_${name}`; framed = true; hang = name === 'hang'; }
+    }
+    const refFrame = key === 'blob' ? 'walk2' : has(key, 'walk1') ? 'walk1' : 'fly1'; // blob walk1 is the squashed pose
+    const refKey = framed ? `${key}_${refFrame}` : key;
+    let im = IMG[akey];
+    if (white) im = tint(akey, '#ffffff', 0.75);
+    else if (TIER_TINT[ti]) im = tint(akey, TIER_TINT[ti][0], TIER_TINT[ti][1]);
+    const dh = (SPEC[e.type] || 13) * (framed ? IMG[akey].height / IMG[refKey].height : 1), dw = dh * im.width / im.height;
+    const dazedFrame = framed && akey.endsWith('_dazed');
     let shakeX = dazed && e.dazeT < 1.5 ? Math.sin(t * 60) * 0.8 : 0;
     c.save();
     c.translate(e.x + e.w / 2 + shakeX, e.y + e.h);
     if (e.state === 'kicked') { c.translate(0, -dh / 2); c.rotate(e.rot); c.translate(0, dh / 2); }
     if (e.state === 'emerge') c.globalAlpha = Math.min(1, e.t * 2);
-    const upside = (dazed && e.type !== 'bat') || e.state === 'perch';
+    const upside = ((dazed && e.type !== 'bat') || e.state === 'perch') && !dazedFrame && !hang;
     if (upside) { c.translate(0, -dh / 2); c.scale(1, -1); c.translate(0, dh / 2); }
     c.scale(e.dir < 0 ? -1 : 1, 1);
     let sx = 1, sy = 1;
     const walking = e.state === 'walk' || e.state === 'emerge';
-    if (walking && e.type !== 'sting') { const ph = e.anim * (e.type === 'mini' ? 16 : 10); sy = 1 + Math.sin(ph) * 0.06; sx = 1 - Math.sin(ph) * 0.05; }
+    if (walking && e.type !== 'sting') { const ph = e.anim * (e.type === 'mini' ? 16 : 10), amp = framed ? 0.5 : 1; sy = 1 + Math.sin(ph) * 0.06 * amp; sx = 1 - Math.sin(ph) * 0.05 * amp; }
     if (e.type === 'blob' || e.type === 'mini') { c.globalAlpha *= 0.9; if (!dazed) { sx *= 1 + Math.sin(e.anim * 6) * 0.06; sy *= 1 - Math.sin(e.anim * 6) * 0.06; } }
     if (e.type === 'sting' && !dazed) sy *= 1 + Math.sin(t * 40) * 0.04;
-    if (e.type === 'bat' && ['swoop', 'return', 'flyin'].includes(e.state)) sy *= 0.85 + Math.abs(Math.sin(t * 16)) * 0.3;
+    if (e.type === 'bat' && !framed && ['swoop', 'return', 'flyin'].includes(e.state)) sy *= 0.85 + Math.abs(Math.sin(t * 16)) * 0.3;
     c.scale(sx, sy);
-    c.drawImage(im, -dw / 2, -dh + (e.type === 'bat' ? 2 : 1), dw, dh);
+    if (hang) c.drawImage(im, -dw / 2, -e.h, dw, dh); // hangs from the ledge underside
+    else c.drawImage(im, -dw / 2, -dh + (e.type === 'bat' ? 2 : 1), dw, dh);
     c.restore();
     if (dazed) A.stars(c, e.x + e.w / 2, e.y - 4, t);
   };
@@ -185,8 +231,20 @@
     g.addColorStop(0, 'rgba(255,170,60,0.55)'); g.addColorStop(1, 'rgba(255,60,20,0)');
     c.fillStyle = g; c.fillRect(x - r * 3, y - r * 3, r * 6, r * 6);
     c.restore();
-    const dh = 13 + Math.sin(t * 24) * 0.8, dw = dh * IMG.wisp.width / IMG.wisp.height;
-    c.drawImage(IMG.wisp, x - dw / 2, y - dh * 0.62, dw, dh);
+    const nm = cycle('wisp', 'fx', 4, t * 12 + w.x * 0.1);
+    const wim = nm ? fr('wisp', nm) : IMG.wisp;
+    const dh = 13 * (nm ? wim.height / fr('wisp', 'fx1').height : 1) + (nm ? 0 : Math.sin(t * 24) * 0.8), dw = dh * wim.width / wim.height;
+    c.drawImage(wim, x - dw / 2, y + 5 - dh, dw, dh);
+  };
+
+  // smoke puff when a wisp is snuffed
+  A.puff = function (c, f) {
+    const im = fr('wisp', 'puff');
+    if (!im) return;
+    const k = f.t / 0.6, dh = 10 + k * 6, dw = dh * im.width / im.height;
+    c.save(); c.globalAlpha = Math.max(0, 1 - k);
+    c.drawImage(im, f.x - dw / 2, f.y - dh - k * 6, dw, dh);
+    c.restore();
   };
 
   // ------------------------------------------------------------- boss
@@ -197,20 +255,30 @@
     if (!IMG.boss) return baseBoss(c, b, t);
     const dazed = b.state === 'dazed', dying = b.state === 'dying';
     const fl = (b.flash > 0 || b.invuln > 0) && Math.floor(t * 24) % 2 === 0;
-    let im = IMG.boss;
+    let bkey = 'boss', bframed = false;
+    if (has('boss', 'walk1')) {
+      let nm;
+      if (dazed || dying) nm = 'dazed';
+      else if (b.state === 'spit' || b.mouth > 0) nm = 'spit';
+      else if (b.state === 'leap' || b.state === 'enter' || !b.onGround) nm = 'leap';
+      else nm = cycle('boss', 'walk', 3, b.anim * (b.charging ? 12 : 6));
+      if (nm && has('boss', nm)) { bkey = 'boss_' + nm; bframed = true; }
+    }
+    let im = IMG[bkey];
     const pi = Math.min(3, (b.phase || 1) - 1 + (b.charging ? 1 : 0));
-    if (fl) im = tint('boss', '#ffffff', 0.7);
-    else if (dying) im = tint('boss', '#401030', 0.45);
-    else if (PHASE_TINT[pi]) im = tint('boss', PHASE_TINT[pi][0], PHASE_TINT[pi][1]);
-    const dh = 58, dw = dh * im.width / im.height;
+    if (fl) im = tint(bkey, '#ffffff', 0.7);
+    else if (dying) im = tint(bkey, '#401030', 0.45);
+    else if (PHASE_TINT[pi]) im = tint(bkey, PHASE_TINT[pi][0], PHASE_TINT[pi][1]);
+    const dh = 58 * (bframed ? IMG[bkey].height / IMG.boss_walk1.height : 1), dw = dh * im.width / im.height;
+    const bossDazedFrame = bframed && bkey === 'boss_dazed';
     const wob = b.wobble > 0 ? Math.sin(t * 60) * 2 : 0;
     c.save();
     c.translate(b.x + b.w / 2 + wob + (dying ? (Math.random() - 0.5) * 4 : 0), b.y + b.h);
-    if (dazed) { c.translate(0, -b.h / 2); c.scale(1, -1); c.translate(0, b.h / 2); }
+    if (dazed && !bossDazedFrame) { c.translate(0, -b.h / 2); c.scale(1, -1); c.translate(0, b.h / 2); }
     c.scale(b.dir < 0 ? -1 : 1, 1);
     const breathe = Math.sin(t * 3) * 0.025;
     const gulp = b.mouth > 0 ? Math.sin(t * 30) * 0.05 : 0;
-    const walkBob = b.state === 'walk' && b.onGround ? Math.abs(Math.sin(b.anim * 8)) * 1.5 : 0;
+    const walkBob = b.state === 'walk' && b.onGround && !bframed ? Math.abs(Math.sin(b.anim * 8)) * 1.5 : 0;
     c.translate(0, -walkBob);
     c.scale(1 - breathe + gulp, 1 + breathe - gulp);
     c.drawImage(im, -dw / 2, -dh + 2, dw, dh);

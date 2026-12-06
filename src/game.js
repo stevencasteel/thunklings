@@ -17,7 +17,7 @@
 
   const Game = (G.Game = {
     state: 'title', t: 0, menuIdx: 0, diffKey: localStorage.getItem('thunk_diff') || 'normal',
-    nPlayers: 1, players: [], enemies: [], pickups: [], wisps: [], particles: [], floaters: [], boss: null,
+    nPlayers: 1, players: [], enemies: [], fx: [], pickups: [], wisps: [], particles: [], floaters: [], boss: null,
     lives: 4, coins: 0, quake: 3, upgrades: { swift: 0, boots: 0, heavy: 0 }, seen: {}, wave: 0, loop: 0,
     waveT: 0, spawnQ: [], spawnT: 0, spawnSide: 0, hitstop: 0, shake: 0, flashT: 0, bannerT: 0,
     cards: [], toastT: 0, toast: '', paused: false, musicBoost: 0,
@@ -211,6 +211,7 @@
     snuff(w, player) {
       if (w.dead) return;
       w.dead = true; sfx().snuff();
+      this.fx.push({ x: w.cx, y: w.y + w.h, t: 0 });
       this.burst(w.cx, w.y + 5, 10, ['#ffb347', '#ff6b5a', '#666']);
       if (player) this.award(player, G.WISP.score, w.cx, w.y - 4);
     },
@@ -455,6 +456,8 @@
     updateParticles(dt) {
       for (const q of this.particles) { q.life -= dt; q.vy += q.g * dt; q.x += q.vx * dt; q.y += q.vy * dt; }
       this.particles = this.particles.filter((q) => q.life > 0);
+      for (const f of this.fx) f.t += dt;
+      this.fx = this.fx.filter((f) => f.t < 0.6);
       for (const f of this.floaters) f.t += dt;
       this.floaters = this.floaters.filter((f) => f.t < 1.1);
       for (const mo of this.motes) { mo.y -= mo.s * 8 * dt; mo.x += Math.sin(this.t + mo.ph) * 3 * dt; if (mo.y < 0) { mo.y = H; mo.x = Math.random() * W; } }
@@ -478,6 +481,7 @@
       if (this.boss) A.boss(c, this.boss, t);
       for (const p of this.players) A.wrapped(c, p, () => A.player(c, p, t));
       for (const w of this.wisps) A.wrapped(c, w, () => A.wisp(c, w, t));
+      if (A.puff) for (const f of this.fx) A.puff(c, f);
       for (const e of this.enemies) if (e.state === 'kicked') A.enemy(c, e, t);
       // burrows (drawn over actors so they appear to go inside)
       A.burrow(c, 0, G.TOP_TIER_Y, false); A.burrow(c, W, G.TOP_TIER_Y, true);
