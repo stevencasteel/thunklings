@@ -463,7 +463,7 @@
     // ------------------------------------------------------------ rendering (low-res world)
     drawWorld(c) {
       const t = this.t;
-      c.drawImage(this.bg, 0, 0);
+      A.drawBackground ? A.drawBackground(c, this.bg) : c.drawImage(this.bg, 0, 0);
       for (const mo of this.motes) {
         c.globalAlpha = 0.3 + 0.3 * Math.sin(t * 2 + mo.ph);
         c.fillStyle = mo.ph > 3 ? '#5ef0d4' : '#f08ad8';
@@ -604,7 +604,8 @@
       text(c, name, W / 2, 90, { size: 14, align: 'center', color: '#ffd166', lw: 3 });
       // preview drawn at 3x
       c.save(); c.translate(W / 2, 148); c.scale(isBoss ? 0.9 : 2.5, isBoss ? 0.9 : 2.5);
-      if (isBoss) A.boss(c, { x: -30, y: -40, w: 60, h: 40, dir: 1, state: 'walk', onGround: true, anim: this.t, phase: 1, crack: 0, wobble: 0, mouth: Math.sin(this.t * 2) > 0.5 ? 1 : 0, flash: 0, invuln: 0 }, this.t);
+      if (isBoss && A.bossPreview) A.bossPreview(c, this.t);
+      else if (isBoss) A.boss(c, { x: -30, y: -40, w: 60, h: 40, dir: 1, state: 'walk', onGround: true, anim: this.t, phase: 1, crack: 0, wobble: 0, mouth: Math.sin(this.t * 2) > 0.5 ? 1 : 0, flash: 0, invuln: 0 }, this.t);
       else A.enemyPreview(c, type, 0, 0, this.t);
       c.restore();
       text(c, tip, W / 2, 156, { size: 6.5, align: 'center', color: '#e9ddff' });
@@ -629,6 +630,11 @@
     drawTitle(c) {
       const t = this.t;
       // logo
+      if (G.IMG && G.IMG.logo) {
+        const L = G.IMG.logo, lw = 220, lh = lw * L.height / L.width;
+        c.drawImage(L, W / 2 - lw / 2, 40 - lh / 2 + Math.sin(t * 2) * 2, lw, lh);
+        return this.drawTitleMenu(c);
+      }
       const word = 'THUNKLINGS';
       c.font = FONT(34, 900); c.textBaseline = 'top'; c.textAlign = 'left';
       const total = c.measureText(word).width;
@@ -642,6 +648,10 @@
         c.fillStyle = g; c.fillText(ch, x, y);
         x += w;
       }
+      this.drawTitleMenu(c);
+    },
+    drawTitleMenu(c) {
+      const t = this.t;
       text(c, 'BONK  ·  KICK  ·  SURVIVE THE HOLLOW', W / 2, 74, { size: 7, align: 'center', color: '#b9a6c9' });
       const opts = ['1 PLAYER', '2 PLAYERS (CO-OP)', `DIFFICULTY: < ${this.diff.label} >`, 'HOW TO PLAY'];
       opts.forEach((o, i) => {

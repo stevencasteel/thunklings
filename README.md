@@ -2,8 +2,9 @@
 
 A single-screen, bonk-from-below arena platformer: the *Mario Bros.* (1983) /
 *Bonkheads* (1997) formula distilled into one realm, 12 waves and a boss, with
-modern game feel. Everything (art, background, sound, music) is procedural code:
-there are no asset files.
+modern game feel. Painted art comes from `assets/` (generated with Nano Banana, see
+`assets/PROMPTS.md`). Sound and music are synthesized in code. If any image is
+missing, the game falls back to its built-in procedural art for that piece.
 
 ## Run it
 
@@ -44,11 +45,14 @@ src/audio.js      WebAudio synth SFX + generative music
 src/input.js      keyboard + gamepad
 src/level.js      arena geometry, bump waves, ice, wrap-aware physics
 src/entities.js   Player, Enemy (all types), Boss, Pickup, Wisp
-src/art.js        all procedural drawing (swap for sprites later)
+src/art.js        procedural drawing (fallback art)
+src/sprites.js    loads assets/, draws painted sprites, tier/flash tints
+assets/           processed game art (+ PROMPTS.md provenance)
+tools/            chroma-key / sheet-split / seamless-strip scripts (Pillow + numpy + scipy)
 src/game.js       state machine, wave flow, combat rules, HUD, shop, menus
 src/main.js       fixed-timestep loop, pixel-perfect scaling
 DESIGN.md         research notes, design decisions, wave table
 ```
 
-The world renders to a 480×270 canvas that is scaled up by whole-number steps.
-UI text is drawn on top at full resolution so it stays sharp.
+Game logic runs in a 480×270 logical space. The world and UI are drawn straight at
+display resolution, scaled up by whole-number steps, so painted sprites stay sharp.

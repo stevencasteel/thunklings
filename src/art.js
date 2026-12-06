@@ -394,7 +394,7 @@
   };
 
   // ---------------------------------------------------------- pickups / hazards
-  const GEMCOL = { shield: '#6fc3ff', swift: '#6dffa0', mega: '#c77dff', quake: '#ffb347' };
+  const GEMCOL = { shield: '#6fc3ff', swift: '#e8f0ff', mega: '#c77dff', quake: '#ffb347' };
   A.gemColor = GEMCOL;
   A.pickup = function (c, k, t) {
     if (k.life < 2 && Math.floor(t * 12) % 2 === 0) return;

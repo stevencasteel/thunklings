@@ -1,0 +1,42 @@
+# Asset provenance
+
+All painted assets were generated with **Nano Banana 2.1** (Google AI Studio),
+4K output (5504×3072, 16:9), in one multi-turn chat so the style stays consistent.
+4K originals are kept in `art-source/` (git-ignored, ~55 MB). Processed with `tools/`:
+
+* `tools/sheet.py raw.jpg outdir name1,name2,… size` keys out the green screen,
+  splits the sheet into sprites (reading order), crops and resizes them
+  (`FIT=1` = fit each sprite in a size×size box; otherwise one scale for the whole sheet).
+* `tools/strips.py` cuts the ledge/floor strips and cross-fades their ends so they tile.
+
+| File | Source | Processed to |
+|---|---|---|
+| `bg.jpg` | background plate | 1920×1080 JPEG |
+| `sprites/p1_*`, `p2_*` | heroes sheet (2×4 poses) | 160 px tall idle, shared scale |
+| `sprites/grub…wisp` | creature sheet (2×4) | fit 128 px |
+| `sprites/boss.png` | boss | fit 480 px |
+| `sprites/log, quake, coin, bubble, gem_*` | prop sheet (2×4) | fit 128 px |
+| `ledge.png`, `floor.png` | strip sheet | 112 / 220 px tall, seamless |
+| `logo.png` | title logo | 1200 px wide |
+
+## Prompts (abridged)
+
+Every sprite prompt asked for: *same art style, flat solid pure green (#00FF00) chroma-key
+background, no gradient, no shadows, no text, evenly spaced, side view facing RIGHT,
+thick dark outline.*
+
+1. **Background**: vast underground cavern "The Hollow", indigo/violet walls, stalactites
+   with teal and magenta crystals, bioluminescent mushrooms along the bottom, hand-painted
+   indie style, dark and low-contrast in the center, no platforms, characters, or text.
+2. **Heroes**: "Thunklings", stocky cave-goblin kids with oversized round heads and a flat
+   stone helmet. Row 1 amber/cream (idle, run, jump with fists up, knocked out),
+   row 2 teal/mint with a red-brown helmet, same poses.
+3. **Creatures**: Mudgrub caterpillar, Quillback hedgehog, Stingwing bee, Tunneler mole,
+   Rimecrawler ice beetle, Dangler bat, Splitblob slime, Cinderwisp fireball.
+4. **Boss**: Gorgemaw, a giant warty olive cave toad-beast with a toothy maw, amber eyes,
+   cream belly, and a crown of teal/violet crystals.
+5. **Props**: hollow mossy log (burrow), Quake Stone tablet with an orange spiral rune,
+   gold glimmer coin, soap-bubble shield, sapphire/silver-winged/violet/orange gems.
+6. **Strips**: full-width seamless mossy brick ledge (thin) and three-row mauve brick floor.
+7. **Logo**: "THUNKLINGS" in chunky amber stone letters, purple outline, crystals,
+   stone helmet resting on the U.

@@ -75,7 +75,7 @@
         // tier C (top)
         new Platform(0, 96, 200, 8), new Platform(280, 96, 200, 8),
       ];
-      const quake = new Platform(228, 200, 24, 14, { quake: true });
+      const quake = new Platform(231, 194, 18, 20, { quake: true });
       plats.push(quake);
       G.level = { plats, quake, floor: plats[0], center: plats[4], tierA: [plats[1], plats[2]] };
       return G.level;

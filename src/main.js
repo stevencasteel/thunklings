@@ -4,9 +4,6 @@
   const W = G.W, H = G.H;
   const disp = document.getElementById('game');
   const dctx = disp.getContext('2d');
-  const low = document.createElement('canvas');
-  low.width = W; low.height = H;
-  const lctx = low.getContext('2d');
   let scale = 1;
 
   function resize() {
@@ -27,15 +24,15 @@
     acc += Math.min(0.1, (now - last) / 1000);
     last = now;
     while (acc >= STEP) { G.Game.update(STEP); acc -= STEP; }
-    lctx.setTransform(1, 0, 0, 1, 0, 0);
-    G.Game.drawWorld(lctx);
     const sh = G.Game.shake;
-    const sx = sh > 0 ? Math.round((Math.random() - 0.5) * sh * 14) : 0;
-    const sy = sh > 0 ? Math.round((Math.random() - 0.5) * sh * 14) : 0;
+    const sx = sh > 0 ? (Math.random() - 0.5) * sh * 14 : 0;
+    const sy = sh > 0 ? (Math.random() - 0.5) * sh * 14 : 0;
     dctx.setTransform(1, 0, 0, 1, 0, 0);
-    dctx.imageSmoothingEnabled = false;
     dctx.fillStyle = '#000'; dctx.fillRect(0, 0, disp.width, disp.height);
-    dctx.drawImage(low, sx * scale, sy * scale, W * scale, H * scale);
+    // world is drawn straight at display resolution so painted sprites stay sharp
+    dctx.setTransform(scale, 0, 0, scale, sx * scale, sy * scale);
+    dctx.imageSmoothingEnabled = true; dctx.imageSmoothingQuality = 'high';
+    G.Game.drawWorld(dctx);
     dctx.setTransform(scale, 0, 0, scale, 0, 0);
     G.Game.drawUI(dctx);
     requestAnimationFrame(frame);
