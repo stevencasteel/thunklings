@@ -2728,6 +2728,7 @@
       const g = G.Game, vt = g.victoryT || 0;
       const info = runInfo();
       const pw = 252, ph = 212, px = W / 2 - pw / 2, py = 38, TX = px + pw / 2;
+      this.victoryRect = { x: px, y: py, w: pw, h: ph }; // fx.js aims its celebration at the open side columns
       // the heroes take the side columns the tablet leaves open (P1 left with the crown; in
       // co-op P2 right with the trophy)
       this.victoryStage(c, 0, 58, 132, vt);

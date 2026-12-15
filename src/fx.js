@@ -602,16 +602,17 @@
       if (this.wind) windCracks(c, this.wind, t);
       c.globalCompositeOperation = 'lighter';
       for (const e of game.enemies) {
-        // a flipped critter about to wake pulses red; the frenzied last critter smoulders
+        // a flipped critter about to wake pulses white (red is kept for danger telegraphs); the
+        // frenzied last critter smoulders hot pink
         if (e.state === 'dazed' && e.dazeT < 1.5) {
           const k = 1 - e.dazeT / 1.5, pu = 0.5 + 0.5 * Math.sin(t * 18);
           c.globalAlpha = (0.25 + 0.45 * k) * (0.6 + 0.4 * pu);
           const r = 11 + 4 * k;
-          c.drawImage(glowSpr('#ff3a3a'), e.cx - r, e.y + e.h / 2 - r, r * 2, r * 2);
+          c.drawImage(glowSpr('#fff4d0'), e.cx - r, e.y + e.h / 2 - r, r * 2, r * 2);
         } else if (e.frenzy && e.state !== 'kicked') {
           c.globalAlpha = 0.35 + 0.15 * Math.sin(t * 22 + e.x);
           const r = 13;
-          c.drawImage(glowSpr('#ff5a2a'), e.cx - r, e.y + e.h / 2 - r, r * 2, r * 2);
+          c.drawImage(glowSpr('#ff4ab8'), e.cx - r, e.y + e.h / 2 - r, r * 2, r * 2);
         }
       }
       // kicked critters' colour smears run behind every actor (the flying critter itself is drawn
@@ -1756,27 +1757,27 @@
     const A = G.Art;
     const m = A.burrowMouth ? A.burrowMouth(left ? 0 : W, G.TOP_TIER_Y, !left) : { x: left ? 18 : W - 18, y: G.TOP_TIER_Y - 8 };
     dustBurst(m.x, m.y + 5, 5, angry ? '#a0705a' : '#a8927c', 50, { ang: left ? -0.3 : Math.PI + 0.3, spread: 0.7, g: 30, a: 0.6, size: 0.9 });
-    if (angry) dots(m.x, m.y, 4, ['#ff6a4a', '#ffb347'], 20, 70, 1, 1.8, { g: -20 });
+    if (angry) dots(m.x, m.y, 4, ['#ff9a2a', '#ffb347'], 20, 70, 1, 1.8, { g: -20 });
   }
   on('wake', (d) => {
     const e = d.enemy;
     if (!e) return;
     const x = e.cx, y = e.y + e.h / 2;
-    ring(x, y, 4, 22, 0.32, '#ff4a4a', 2);
-    flash('glow', x, y, 16, 0.3, '#ff3a3a', { a: 0.9 });
-    sparks(x, y, 7, ['#ff6a5a', '#ffb347', '#ffffff'], 70, 160, -Math.PI / 2, 1, { pre: 6 });
+    ring(x, y, 4, 22, 0.32, '#ffffff', 2);
+    flash('glow', x, y, 16, 0.3, '#fff4d0', { a: 0.9 });
+    sparks(x, y, 7, ['#ffffff', '#fff4d0', '#ffe6a0'], 70, 160, -Math.PI / 2, 1, { pre: 6 });
   });
   on('angry', (d) => {
     const e = d.enemy;
     if (!e) return;
-    ring(e.cx, e.y + e.h / 2, 3, 18, 0.3, '#ff5a4a', 1.6);
+    ring(e.cx, e.y + e.h / 2, 3, 18, 0.3, '#ff9a2a', 1.6);
     dustBurst(e.cx, e.y, 4, '#d8c8d8', 30, { ang: -Math.PI / 2, spread: 0.9, a: 0.5, size: 0.8, g: -30 });
   });
   on('frenzy', (d) => {
     const e = d.enemy;
     if (!e) return;
-    ring(e.cx, e.y + e.h / 2, 4, 30, 0.4, '#ff3a3a', 2.4);
-    flash('burst', e.cx, e.y + e.h / 2, 10, 0.25, '#ff5a4a');
+    ring(e.cx, e.y + e.h / 2, 4, 30, 0.4, '#ff4ab8', 2.4);
+    flash('burst', e.cx, e.y + e.h / 2, 10, 0.25, '#ff4ab8');
   });
   on('swoop', (d) => {
     const e = d.enemy;

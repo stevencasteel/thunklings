@@ -1289,7 +1289,8 @@
   const baseBoss = A.boss;
   const PHASE_TINT = [null, ['#ff6a30', 0.2], ['#ff3a30', 0.3], ['#ff2040', 0.38]];
   // leap wind-up: the body strobes white-hot / blood-red, quickening as the jump nears
-  const WU_HOT = ['#fff0d6', 0.4], WU_RED = ['#ff3a1c', 0.42];
+  // wind-up strobe: hot but never so strong that the toad's face and crystals wash out
+  const WU_HOT = ['#ffd8a0', 0.2], WU_RED = ['#ff3a1c', 0.3];
   // feature points per painted frame, as fractions of the frame (x from its left edge, facing right)
   const EYES = {
     walk1: [[0.678, 0.314], [0.909, 0.31]], walk2: [[0.706, 0.316], [0.943, 0.317]], walk3: [[0.751, 0.314], [0.952, 0.313]],
@@ -1469,7 +1470,7 @@
       c.globalAlpha = pa;
     }
     drawV(c, v, x0, y0);
-    if (windup && bframed && we > 0.06) drawAura(c, aura(bkey, dh, '255,236,200'), x0, y0, (0.06 + 0.12 * we) * (0.6 + 0.4 * Math.sin(t * (20 + 20 * we))));
+    if (windup && bframed && we > 0.06) drawAura(c, aura(bkey, dh, '255,236,200'), x0, y0, (0.02 + 0.05 * we) * (0.6 + 0.4 * Math.sin(t * (20 + 20 * we))));
     if (bframed && !fl && heat > 0 && keyFilters()) {
       // escalation light: hot spines, burning eyes and magma cracks breathe with the phase
       const ha = heat >= 3 ? 0.3 + 0.3 * koA : (heat >= 2 ? 0.75 : 0.6) + 0.35 * Math.sin(t * (heat >= 2 ? 9 : 5.5));
