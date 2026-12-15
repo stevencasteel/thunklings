@@ -742,6 +742,10 @@
     g2.globalAlpha = 1;
   });
   const P_BOSS = { rim: 2.2, r: 5, mossK: 0.55, crystals: 'tl tr', ck: 0.5, face: ['#3a2040', '#1e1024'] };
+  const bossGlowE = (w, h) => cached(`bglow:${w}x${h}`, w + 32, h + 32, (g, cw, ch, s) => {
+    g.save(); g.shadowColor = 'rgba(255,60,30,1)'; g.shadowBlur = 9 * s;
+    g.fillStyle = 'rgba(255,80,40,0.85)'; rr(g, 16, 16, w, h, 6); g.fill(); g.fill(); g.restore();
+  });
   const P_HUD_L = { rim: 2, r: 4, mossK: 0.55, crystals: 'tl', ck: 0.45 };
   const P_HUD_R = { rim: 2, r: 4, mossK: 0.55, crystals: 'tr', ck: 0.45 };
 
@@ -1009,6 +1013,17 @@
     crackOff(g, w, h) {
       shard(g, w / 2, h - 0.6, 0, h - 1.4, w * 0.62, ['#5a4c70', '#3c3052', '#2a2040', '#1a1428']);
     },
+    flame(g, w, h) {
+      g.beginPath(); g.moveTo(w / 2, 0.4);
+      g.bezierCurveTo(w * 0.95, h * 0.35, w * 0.98, h * 0.75, w / 2, h - 0.5);
+      g.bezierCurveTo(w * 0.02, h * 0.75, w * 0.05, h * 0.45, w * 0.3, h * 0.28);
+      g.bezierCurveTo(w * 0.32, h * 0.45, w * 0.4, h * 0.5, w * 0.45, h * 0.42);
+      g.bezierCurveTo(w * 0.42, h * 0.25, w * 0.45, h * 0.12, w / 2, 0.4); g.closePath();
+      g.lineWidth = 1; g.strokeStyle = PAL.line; g.stroke();
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#ffe27a'); gr.addColorStop(0.5, '#ff7a2a'); gr.addColorStop(1, '#d42a2a');
+      g.fillStyle = gr; g.fill();
+      g.beginPath(); g.ellipse(w / 2, h * 0.72, w * 0.16, h * 0.18, 0, 0, TAU); g.fillStyle = '#fff3c4'; g.fill();
+    },
     // threat-card chips
     skull(g, w, h) { skullIcon(g, w, h, '#f4ead8', '#d8203c'); },
     skullOff(g, w, h) { skullIcon(g, w, h, '#4a3e5c', '#241a30'); },
@@ -1075,7 +1090,7 @@
     },
   };
   const picon = (name, h, w = h) => cached(`pi:${name}:${w}x${h}`, w, h, (g, cw, ch) => PROC[name](g, cw, ch));
-  const ICON_W = { spring: 1.15, heavy: 1.15, arrow: 1.15, crown: 1.15, hourglass: 0.8, flag: 0.8, wing: 1.25, dig: 1.25, eye: 1.35, split: 1.3, skull: 0.9, skullOff: 0.9, spike: 1.2 };
+  const ICON_W = { flame: 0.78, spring: 1.15, heavy: 1.15, arrow: 1.15, crown: 1.15, hourglass: 0.8, flag: 0.8, wing: 1.25, dig: 1.25, eye: 1.35, split: 1.3, skull: 0.9, skullOff: 0.9, spike: 1.2 };
   // draw an icon with its vertical centre at y; returns its width
   function icon(c, name, x, y, h, align, alpha) {
     let e;
@@ -1539,7 +1554,12 @@
       const slain = d.boss && !dying && (trk.slain || g.bossSlain && !g.boss || g.state === 'victory');
       if (g.state === 'shop') return ['GLIMMER SHOP', ST.gold];
       if (dying) return ['HOLLOW KING', ST.red, true];
-      if (d.boss) return slain ? ['REALM CLEARED', ST.green] : ['HOLLOW KING', ST.red];
+      if (d.boss && slain) return ['REALM CLEARED', ST.green];
+      if (d.boss) {
+        // the title escalates with the boss's phase
+        const ph = g.boss && g.boss.maxHp > 1 ? clamp(g.boss.phase || 1, 1, 3) : 1;
+        return [['HOLLOW KING', 'KING ENRAGED!', 'KING FURIOUS!'][ph - 1], ST.red];
+      }
       if (d.bonus) return ['BONUS ROUND', ST.gold];
       return [`WAVE ${g.wave + 1}/${G.WAVES.length}`, ST.white];
     },
@@ -1674,7 +1694,17 @@
       const dying = b.state === 'dying';
       const phase = clamp(b.phase || 1, 1, maxHp);
       const pw = 262, ph = 18, px = Math.round(W / 2 - pw / 2), py = H - ph - 1.5;
+      const hot = phase >= 2 && !dying;
+      const heat = hot ? 0.7 + 0.3 * Math.sin(g.t * (phase >= 3 ? 9 : 5.5)) : 0;
+      if (hot) {
+        // enraged: the whole bar smoulders with a pulsing red-hot halo and rim
+        const a0 = c.globalAlpha; c.globalAlpha = a0 * heat;
+        c.globalCompositeOperation = 'lighter';
+        blit(c, bossGlowE(pw, ph), px - 16, py - 16);
+        c.globalCompositeOperation = 'source-over'; c.globalAlpha = a0;
+      }
       panel(c, px, py, pw, ph, P_BOSS);
+      if (hot) { c.strokeStyle = `rgba(255,${phase >= 3 ? 60 : 110},50,${0.45 + 0.5 * heat})`; c.lineWidth = 0.8; rr(c, px + 0.6, py + 0.6, pw - 1.2, ph - 1.2, 5); c.stroke(); }
       const cy = py + ph / 2 + 0.3;
       T(c, 'GORGEMAW', px + 8, cy, 8.5, ST.red, 'left');
       // segmented HP bar
@@ -1703,12 +1733,13 @@
         const bump = on && b.state === 'dazed' ? 1 + 0.15 * Math.sin(g.t * 10 + i) : 1;
         icon(c, on ? 'crackOn' : 'crackOff', cx0 + i * 8.5, cy, 10 * bump, 'center');
       }
-      // phase plaque
+      // phase plaque (a flame joins it once the boss is enraged)
       const lab = `PHASE ${ROMAN[phase - 1] || phase}`;
-      const lw = tw(lab, 6, ST.bodyB);
-      const plx = px + pw - 8 - lw - 6;
-      well(c, plx, cy - 5, lw + 6, 10, 3, phase >= maxHp ? 'rgba(255,60,60,0.55)' : 'rgba(255,170,60,0.35)');
-      T(c, lab, plx + 3, cy, 6, phase >= maxHp ? ST.bodyPink : ST.bodyGold, 'left');
+      const lw = tw(lab, 6, ST.bodyB), fw = hot ? 7 : 0;
+      const plx = px + pw - 8 - lw - 6 - fw;
+      well(c, plx, cy - 5, lw + 6 + fw, 10, 3, phase >= maxHp ? 'rgba(255,60,60,0.55)' : hot ? 'rgba(255,90,50,0.5)' : 'rgba(255,170,60,0.35)');
+      if (hot) icon(c, 'flame', plx + 5.5, cy - 0.3 - Math.abs(Math.sin(g.t * 7)) * 0.4, 8, 'center');
+      T(c, lab, plx + 3 + fw, cy, 6, hot ? ST.bodyPink : ST.bodyGold, 'left');
     },
 
     // ---------------------------------------------------------------- banners
