@@ -7,7 +7,9 @@
 A single-screen, bonk-from-below arena platformer: the *Mario Bros.* (1983) /
 *Bonkheads* (1997) formula distilled into one realm, 12 waves and a boss, with
 modern game feel. Painted art comes from `assets/` (generated with Nano Banana, see
-`assets/PROMPTS.md`). Sound and music are synthesized in code. If any image is
+`assets/PROMPTS.md`). Sound and music are synthesized in code. UI fonts are Lilita One
+(Juan Montoreano) and Nunito (The Nunito Project Authors), SIL Open Font License 1.1, in
+`assets/fonts/`. If any image is
 missing, the game falls back to its built-in procedural art for that piece.
 
 ## Run it

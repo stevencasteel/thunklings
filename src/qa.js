@@ -232,10 +232,11 @@
       },
     },
     '09_victory': {
-      note: 'Realm cleared screen after the boss dies.',
+      note: 'Realm cleared screen after the boss dies. Score and run stats are seeded by the scenario to represent a full 12-wave run (the scenario itself starts at wave 12).',
       run() {
         const g = begin(11, 1); god(true);
         g.players[0].score = 226900;
+        if (g.stats) Object.assign(g.stats, { kicks: 118, bestCombo: 8, kills: 141, glimmers: 63, gems: 9, bonks: 212, wavesCleared: 11, quakes: 5, time: 912 });
         stepUntil(() => g.boss && g.boss.state === 'walk', 8);
         const b = g.boss; b.hp = 1; b.crackHit(99, g);
         stepUntil(() => b.onGround && b.state === 'dazed', 1.5);
@@ -245,9 +246,10 @@
       },
     },
     '10_game_over': {
-      note: 'Game over screen after the last life is lost on wave 7.',
+      note: 'Game over screen after the last life is lost on wave 7. Score and run stats are seeded by the scenario to represent the waves played before it.',
       run() {
         const g = begin(6, 1); g.lives = 0; g.players[0].score = 88150;
+        if (g.stats) Object.assign(g.stats, { kicks: 52, bestCombo: 4, kills: 61, glimmers: 27, gems: 3, bonks: 96, wavesCleared: 6, quakes: 2, time: 431 });
         step(1.0);
         g.hurt(g.players[0]);
         stepUntil(() => g.state === 'gameover', 5);
