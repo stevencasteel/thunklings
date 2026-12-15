@@ -380,7 +380,7 @@
       if (this.crack >= need) {
         this.leap = null; this.charging = false;
         this.setState('dazed'); this.dazeT = 3.6 * game.diff.daze; this.vy = -200; this.onGround = false;
-        game.pop(this.cx, this.y - 6, 'FLIPPED!', '#ffd166');
+        game.pop(this.cx, this.y - 44, 'FLIPPED!', '#ffd166');
         G.emit('bossFlip', { boss: this });
       }
     }

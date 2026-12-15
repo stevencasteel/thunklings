@@ -1,9 +1,12 @@
 // Painted sprite layer. Loads assets/ and overrides the procedural Art functions
 // whenever the matching image is available; anything missing falls back to procedural art.
+// Every actor is drawn from a cached, pre-rendered variant (tint -> dark outline -> top rim light,
+// at display resolution) so characters pop off the painted plate with zero per-frame filters.
 (function () {
   const G = window.G;
   const A = G.Art;
   const W = G.W, H = G.H;
+  const M = 8; // overscan margin (logical px): camera shake (max ±7) never exposes the black clear
 
   const S = 'assets/sprites/';
   const LIST = {
@@ -46,79 +49,314 @@
     im.onerror = () => { ASSETS.failed.push(src); if (!src.includes('/anim/')) console.warn('[thunk] missing asset, using procedural art:', src); };
     im.src = src;
   }
+  const assetsDone = () => ASSETS.loaded + ASSETS.failed.length >= ASSETS.total;
+  const sc = () => (G.Main && G.Main.scale) || 1;
+  const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-  // Colour-overlay variants (no pixel readback, so it also works from file://)
-  const cache = {};
-  function tint(key, col, a) {
-    const id = key + col + a;
-    if (cache[id]) return cache[id];
-    const im = IMG[key];
-    const cv = document.createElement('canvas');
-    cv.width = im.width; cv.height = im.height;
-    const c = cv.getContext('2d');
-    c.drawImage(im, 0, 0);
-    c.globalCompositeOperation = 'source-atop';
-    c.globalAlpha = a; c.fillStyle = col; c.fillRect(0, 0, cv.width, cv.height);
-    return (cache[id] = cv);
+  // ------------------------------------------------------------- outlined variant cache
+  // variant(): tint first, then a dark ~1 logical px outline, then a soft light rim on the
+  // top/left inner edge. aura(): a shape-following coloured glow drawn additively behind.
+  // No pixel readback (works from file://), one canvas per (frame, size, tint, display scale).
+  const OUT = 0.9, OUT_COL = '#12061a', RIM_COL = '#fff4e0', RIM_A = 0.42;
+  const vCache = new Map();
+  let vScale = 0;
+  const scr = [];
+  function scratch(i, w, h) {
+    let cv = scr[i];
+    if (!cv) cv = scr[i] = document.createElement('canvas');
+    if (cv.width < w || cv.height < h) { cv.width = Math.max(cv.width, w); cv.height = Math.max(cv.height, h); }
+    const g = cv.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    g.shadowBlur = 0; g.shadowColor = 'rgba(0,0,0,0)'; g.filter = 'none';
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.clearRect(0, 0, cv.width, cv.height);
+    return g;
   }
-  const TIER_TINT = [null, ['#ffd84a', 0.22], ['#ff8a2a', 0.36], ['#ff2a3a', 0.45]];
+  function checkScale() { const s = sc(); if (s !== vScale) { vCache.clear(); vScale = s; queue.length = 0; queued.clear(); } return s; }
+  // body (tinted) into scratch 0, silhouette of colour col into scratch slot
+  function body(im, bw, bh, tc, ta) {
+    const g = scratch(0, bw, bh);
+    g.drawImage(im, 0, 0, bw, bh);
+    if (tc) { g.globalCompositeOperation = 'source-atop'; g.globalAlpha = ta; g.fillStyle = tc; g.fillRect(0, 0, bw, bh); }
+    return scr[0];
+  }
+  function silhouette(slot, src, bw, bh, col) {
+    const g = scratch(slot, bw, bh);
+    g.drawImage(src, 0, 0, bw, bh, 0, 0, bw, bh);
+    g.globalCompositeOperation = 'source-in'; g.fillStyle = col; g.fillRect(0, 0, bw, bh);
+    return scr[slot];
+  }
+  function dilate(g, src, bw, bh, pad, r) {
+    const N = 12;
+    for (const rr of [r, r * 0.55]) for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      g.drawImage(src, 0, 0, bw, bh, pad + Math.cos(a) * rr, pad + Math.sin(a) * rr, bw, bh);
+    }
+  }
+  function variant(key, dh, tc, ta) {
+    const s = checkScale();
+    const id = key + '|' + Math.round(dh * 100) + '|' + (tc || '') + (ta || '');
+    let v = vCache.get(id);
+    if (v) return v;
+    const im = IMG[key], dw = (dh * im.width) / im.height;
+    const bw = Math.max(1, Math.round(dw * s)), bh = Math.max(1, Math.round(dh * s));
+    const o = Math.max(1, OUT * s), pad = Math.ceil(o) + 2;
+    const bd = body(im, bw, bh, tc, ta);
+    const sil = silhouette(1, bd, bw, bh, OUT_COL);
+    const cv = document.createElement('canvas'); cv.width = bw + pad * 2; cv.height = bh + pad * 2;
+    const g = cv.getContext('2d');
+    dilate(g, sil, bw, bh, pad, o);
+    g.drawImage(bd, 0, 0, bw, bh, pad, pad, bw, bh);
+    // rim: the part of the sprite whose up-left neighbour is empty = a light band on the top edge
+    const rg = scratch(2, bw, bh);
+    rg.drawImage(bd, 0, 0, bw, bh, 0, 0, bw, bh);
+    rg.globalCompositeOperation = 'source-in'; rg.fillStyle = RIM_COL; rg.fillRect(0, 0, bw, bh);
+    rg.globalCompositeOperation = 'destination-out';
+    const rd = Math.max(1, 0.8 * s);
+    rg.drawImage(bd, 0, 0, bw, bh, rd * 0.4, rd, bw, bh);
+    g.globalAlpha = RIM_A; g.globalCompositeOperation = 'source-atop';
+    g.drawImage(scr[2], 0, 0, bw, bh, pad, pad, bw, bh);
+    v = { cv, pad: pad / s, w: cv.width / s, h: cv.height / s, bw: bw / s, bh: bh / s };
+    vCache.set(id, v);
+    return v;
+  }
+  function aura(key, dh, rgb) {
+    const s = checkScale() * 0.5; // a soft glow: half resolution is invisible and ~4x cheaper to blur
+    const id = 'A' + key + '|' + Math.round(dh * 100) + '|' + rgb;
+    let v = vCache.get(id);
+    if (v) return v;
+    const im = IMG[key], dw = (dh * im.width) / im.height;
+    const bw = Math.max(1, Math.round(dw * s)), bh = Math.max(1, Math.round(dh * s));
+    const o = Math.max(1, OUT * s) * 1.9, blur = 2.4 * s, pad = Math.ceil(o + blur * 1.6) + 2;
+    const bd = body(im, bw, bh, null, 0);
+    const sil = silhouette(1, bd, bw, bh, `rgb(${rgb})`);
+    const dg = scratch(3, bw + pad * 2, bh + pad * 2);
+    dilate(dg, sil, bw, bh, pad, o);
+    const cv = document.createElement('canvas'); cv.width = bw + pad * 2; cv.height = bh + pad * 2;
+    const g = cv.getContext('2d');
+    g.shadowColor = `rgba(${rgb},1)`; g.shadowBlur = blur * 2;
+    g.drawImage(scr[3], 0, 0, cv.width, cv.height, 0, 0, cv.width, cv.height);
+    g.shadowBlur = 0; g.globalAlpha = 0.5;
+    g.drawImage(scr[3], 0, 0, cv.width, cv.height, 0, 0, cv.width, cv.height);
+    v = { cv, pad: pad / s, w: cv.width / s, h: cv.height / s, bw: bw / s, bh: bh / s };
+    vCache.set(id, v);
+    return v;
+  }
+  // Background build queue: when an animated actor first needs a tint/aura, its sibling frames
+  // are queued and built one per frame (instead of several at once as the walk cycle reaches them).
+  const queue = [], queued = new Set();
+  function prefetch(id, jobs) {
+    if (queued.has(id)) return;
+    queued.add(id);
+    for (const j of jobs) queue.push(j);
+  }
+  function drainQueue() {
+    const t0 = performance.now();
+    while (queue.length && performance.now() - t0 < 0.8) queue.shift()();
+  }
+  A.spriteCacheStats = () => { let px = 0; for (const v of vCache.values()) px += v.cv.width * v.cv.height; return { variants: vCache.size, mpx: Math.round(px / 1e4) / 100, queued: queue.length }; };
+  // draw a variant whose sprite body's top-left lands at (x, y) (same rect the raw image used)
+  // (variants are already at display resolution: bilinear is enough and far cheaper than 'high')
+  const drawV = (c, v, x, y) => {
+    const q = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low';
+    c.drawImage(v.cv, x - v.pad, y - v.pad, v.w, v.h);
+    c.imageSmoothingQuality = q;
+  };
+  // ... or stretched so the body fills (x, y, dw, dh)
+  const drawVS = (c, v, x, y, dw, dh) => {
+    const fx = dw / v.bw, fy = dh / v.bh, q = c.imageSmoothingQuality;
+    c.imageSmoothingQuality = 'low';
+    c.drawImage(v.cv, x - v.pad * fx, y - v.pad * fy, v.w * fx, v.h * fy);
+    c.imageSmoothingQuality = q;
+  };
+  function drawAura(c, v, x, y, a) {
+    if (a <= 0.02) return;
+    const pa = c.globalAlpha, op = c.globalCompositeOperation;
+    c.globalCompositeOperation = 'lighter'; c.globalAlpha = pa * Math.min(1, a);
+    drawV(c, v, x, y);
+    c.globalAlpha = pa; c.globalCompositeOperation = op;
+  }
 
+  const TIER_TINT = [null, ['#ffd84a', 0.22], ['#ff8a2a', 0.36], ['#ff2a3a', 0.45]];
+  const WHITE = ['#ffffff', 0.75];
   // drawn height in logical px
   const SPEC = { grub: 13, quill: 16, sting: 15, mole: 15, rime: 14, bat: 13, blob: 17, mini: 10 };
+  const PLAYER_H = 21, BOSS_H = 58;
+  const TEAM = ['255,170,60', '60,235,215'];
+
+  function enemyDH(type, key, akey, framed) {
+    const refFrame = key === 'blob' ? 'walk2' : has(key, 'walk1') ? 'walk1' : 'fly1'; // blob walk1 is the squashed pose
+    const refKey = framed ? `${key}_${refFrame}` : key;
+    return (SPEC[type] || 13) * (framed ? IMG[akey].height / IMG[refKey].height : 1);
+  }
+  const bossDH = (bkey, framed) => BOSS_H * (framed ? IMG[bkey].height / IMG.boss_walk1.height : 1);
+
+  // Build the common variants up front (once per display scale) so no mid-game frame pays for them.
+  let warmScale = 0;
+  function warm() {
+    const s = sc();
+    if (warmScale === s || !assetsDone()) return;
+    warmScale = s;
+    checkScale();
+    for (const type of Object.keys(SPEC)) {
+      const key = type === 'mini' ? 'blob' : type;
+      if (!IMG[key]) continue;
+      const keys = ready(key) ? ANIM[key].map((f) => `${key}_${f}`) : [key];
+      for (const ak of keys) {
+        variant(ak, enemyDH(type, key, ak, ak !== key)); // tinted variants are built on first use (~1 ms each)
+      }
+    }
+    for (const pre of ['p1', 'p2']) {
+      if (!IMG[pre + '_idle']) continue;
+      const animated = ready(pre);
+      const f = animated ? PLAYER_H / fr(pre, 'idle1').height : PLAYER_H / IMG[pre + '_idle'].height;
+      const keys = animated ? ANIM[pre].map((n) => `${pre}_${n}`) : [pre + '_idle', pre + '_run'];
+      for (const k of keys) { variant(k, IMG[k].height * f); aura(k, IMG[k].height * f, TEAM[pre === 'p1' ? 0 : 1]); }
+    }
+    if (IMG.boss && ready('boss')) {
+      for (const n of ANIM.boss) {
+        const k = 'boss_' + n;
+        variant(k, bossDH(k, true));
+      }
+    }
+  }
 
   // ------------------------------------------------------------- background
-  // painted plate + dim pre-composited once per display scale (one blit per frame)
-  let bgCache = null;
-  A.drawBackground = function (c, fallback) {
-    if (!IMG.bg) return c.drawImage(fallback, 0, 0, W, H);
-    const s = (G.Main && G.Main.scale) || 1;
-    if (!bgCache || bgCache.s !== s) {
-      const cv = document.createElement('canvas'); cv.width = W * s; cv.height = H * s;
-      const g = cv.getContext('2d');
-      g.imageSmoothingQuality = 'high';
-      g.drawImage(IMG.bg, 0, 0, cv.width, cv.height);
-      // push the painted plate back so actors read clearly
-      g.fillStyle = 'rgba(12,6,24,0.28)'; g.fillRect(0, 0, cv.width, cv.height);
-      bgCache = { s, cv };
+  // Painted plate pushed back (softened, ~35% desaturated, darkened most at the bright crystal
+  // ceiling) and mirror-padded by M px on every side, pre-composited once per display scale.
+  // A red-violet variant is cross-faded in for the boss wave.
+  let bgCache = null, bossCache = null;
+  function buildBg(s) {
+    const im = IMG.bg, m = M * s, cw = (W + 2 * M) * s, ch = (H + 2 * M) * s;
+    const kx = im.width / W, ky = im.height / H;
+    const raw = document.createElement('canvas'); raw.width = cw; raw.height = ch;
+    const r = raw.getContext('2d'); r.imageSmoothingQuality = 'high';
+    r.drawImage(im, m, m, W * s, H * s);
+    const strip = (sx, sy, sw, sh, dx, dy, dw, dh, fx, fy) => {
+      r.save(); r.translate(dx + (fx ? dw : 0), dy + (fy ? dh : 0)); r.scale(fx ? -1 : 1, fy ? -1 : 1);
+      r.drawImage(im, sx, sy, sw, sh, 0, 0, dw, dh); r.restore();
+    };
+    const ex = M * kx, ey = M * ky;
+    strip(0, 0, ex, im.height, 0, m, m, H * s, true, false);
+    strip(im.width - ex, 0, ex, im.height, m + W * s, m, m, H * s, true, false);
+    strip(0, 0, im.width, ey, m, 0, W * s, m, false, true);
+    strip(0, im.height - ey, im.width, ey, m, m + H * s, W * s, m, false, true);
+    strip(0, 0, ex, ey, 0, 0, m, m, true, true);
+    strip(im.width - ex, 0, ex, ey, m + W * s, 0, m, m, true, true);
+    strip(0, im.height - ey, ex, ey, 0, m + H * s, m, m, true, true);
+    strip(im.width - ex, im.height - ey, ex, ey, m + W * s, m + H * s, m, m, true, true);
+
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    const g = cv.getContext('2d');
+    if ('filter' in g) g.filter = `blur(${(0.3 * s).toFixed(2)}px)`; // a touch of depth of field
+    g.drawImage(raw, 0, 0);
+    g.filter = 'none';
+    g.globalCompositeOperation = 'saturation'; g.globalAlpha = 0.36; g.fillStyle = '#808080'; g.fillRect(0, 0, cw, ch);
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    const grd = g.createLinearGradient(0, 0, 0, ch);
+    grd.addColorStop(0, 'rgba(10,5,22,0.58)'); grd.addColorStop(0.22, 'rgba(10,5,22,0.42)');
+    grd.addColorStop(0.55, 'rgba(10,5,22,0.30)'); grd.addColorStop(1, 'rgba(10,5,22,0.36)');
+    g.fillStyle = grd; g.fillRect(0, 0, cw, ch);
+    return { s, cv, raw };
+  }
+  function buildBossBg(base) {
+    const { s, cv: src } = base, cw = src.width, ch = src.height;
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    const g = cv.getContext('2d');
+    g.drawImage(src, 0, 0);
+    // red-violet cast and a heavier dusk
+    g.globalCompositeOperation = 'multiply'; g.fillStyle = 'rgb(196,112,150)'; g.fillRect(0, 0, cw, ch);
+    // crystal accents: the ceiling crystals run hot
+    g.globalCompositeOperation = 'overlay';
+    const top = g.createLinearGradient(0, 0, 0, ch * 0.45);
+    top.addColorStop(0, 'rgba(255,60,90,0.55)'); top.addColorStop(1, 'rgba(255,60,90,0)');
+    g.fillStyle = top; g.fillRect(0, 0, cw, ch * 0.45);
+    g.globalCompositeOperation = 'source-over';
+    const dk = g.createLinearGradient(0, 0, 0, ch);
+    dk.addColorStop(0, 'rgba(14,0,12,0.18)'); dk.addColorStop(0.5, 'rgba(14,0,12,0.08)'); dk.addColorStop(1, 'rgba(30,0,10,0.2)');
+    g.fillStyle = dk; g.fillRect(0, 0, cw, ch);
+    // embers glowing up from the arena floor
+    g.globalCompositeOperation = 'lighter';
+    const fl = g.createRadialGradient(cw / 2, ch * 1.02, 0, cw / 2, ch * 1.02, cw * 0.55);
+    fl.addColorStop(0, 'rgba(255,50,60,0.34)'); fl.addColorStop(0.5, 'rgba(255,40,60,0.12)'); fl.addColorStop(1, 'rgba(255,40,60,0)');
+    g.save(); g.translate(cw / 2, ch * 1.02); g.scale(1, 0.32); g.translate(-cw / 2, -ch * 1.02);
+    g.fillStyle = fl; g.fillRect(0, 0, cw, ch * 3.2); g.restore();
+    return { s, cv };
+  }
+  A.drawBackground = function (c, fallback, mood = 0) {
+    warm();
+    drainQueue();
+    if (!IMG.bg) return c.drawImage(fallback, -M, -M, W + 2 * M, H + 2 * M);
+    const s = sc();
+    if (!bgCache || bgCache.s !== s) { bgCache = buildBg(s); bossCache = null; }
+    const q = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low'; // 1:1 blits
+    if (mood < 1) c.drawImage(bgCache.cv, -M, -M, W + 2 * M, H + 2 * M);
+    if (mood > 0) {
+      if (!bossCache) bossCache = buildBossBg(bgCache);
+      const pa = c.globalAlpha; c.globalAlpha = pa * Math.min(1, mood);
+      c.drawImage(bossCache.cv, -M, -M, W + 2 * M, H + 2 * M);
+      c.globalAlpha = pa;
     }
-    c.drawImage(bgCache.cv, 0, 0, W, H);
+    c.imageSmoothingQuality = q;
   };
 
   // ------------------------------------------------------------- ledges & floor
   const basePlatform = A.platform;
+  let floorCache = null;
   A.platform = function (c, p, t, charges) {
     if (p.hidden) return;
     if (p.isQuake) return A.quakeStone(c, p, t, charges);
     if (p.isFloor) {
-      if (!IMG.floor) return basePlatform(c, p, t, charges);
-      const im = IMG.floor, dh = H - p.y + 4, k = im.height / dh, dw = im.width / k;
-      for (let x = 0; x < W; x += dw) c.drawImage(im, x, p.y - 4, dw + 0.5, dh);
+      if (!IMG.floor) { basePlatform(c, p, t, charges); c.fillStyle = '#3a2a3a'; c.fillRect(-M, H, W + 2 * M, M); return; }
+      // cached strip, overscanned M px left/right and below the screen
+      const s = sc(), y0 = p.y - 4;
+      if (!floorCache || floorCache.s !== s || floorCache.y0 !== y0) {
+        const im = IMG.floor, dh = H - y0, k = im.height / dh, dw = im.width / k;
+        const cv = document.createElement('canvas'); cv.width = (W + 2 * M) * s; cv.height = (dh + M) * s;
+        const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.scale(s, s); g.translate(M, 0);
+        for (let x = -dw; x < W + M; x += dw) {
+          // brick rows continue below the screen edge
+          g.drawImage(im, 0, im.height * 0.45, im.width, im.height * 0.55, x, dh - 1, dw + 0.5, dh * 0.55);
+          g.drawImage(im, x, 0, dw + 0.5, dh);
+        }
+        floorCache = { s, y0, cv, h: dh + M };
+      }
+      const q = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low';
+      c.drawImage(floorCache.cv, -M, y0, W + 2 * M, floorCache.h);
+      c.imageSmoothingQuality = q;
       return;
     }
     if (!IMG.ledge) return basePlatform(c, p, t, charges);
     // resting ledges are one cached blit; only bumped or frosted ledges are drawn tile by tile
     const busy = p.bumps.length > 0 || p.ice.some((v) => v > 0);
+    const [i0, i1] = ledgeRange(p);
+    const x0 = p.x + i0 * 8, x1 = p.x + p.w + (i1 > p.tiles ? 8 : 0);
     if (!busy) {
-      const s = (G.Main && G.Main.scale) || 1;
+      const s = sc();
       let e = stripCache.get(p);
       if (!e || e.s !== s) {
-        const cv = document.createElement('canvas'); cv.width = Math.ceil(p.w * s) + 2; cv.height = Math.ceil(LEDGE_H * s);
+        const cv = document.createElement('canvas'); cv.width = Math.ceil((x1 - x0) * s) + 2; cv.height = Math.ceil(LEDGE_H * s);
         const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high';
-        g.scale(s, s); g.translate(-p.x, -(p.y - 3));
+        g.scale(s, s); g.translate(-x0, -(p.y - 3));
         drawLedgeTiles(g, p, false);
         stripCache.set(p, (e = { s, cv }));
       }
-      c.drawImage(e.cv, p.x, p.y - 3, e.cv.width / s, e.cv.height / s);
+      const q = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low';
+      c.drawImage(e.cv, x0, p.y - 3, e.cv.width / s, e.cv.height / s);
+      c.imageSmoothingQuality = q;
       return;
     }
     drawLedgeTiles(c, p, true);
   };
   const LEDGE_H = 14;
   const stripCache = new WeakMap();
+  // ledges touching a screen edge continue one tile past it (screen-wrap + shake overscan)
+  const ledgeRange = (p) => [p.x <= 0 ? -1 : 0, p.tiles + (p.x + p.w >= W ? 1 : 0)];
   function drawLedgeTiles(c, p, live) {
     const im = IMG.ledge, dh = LEDGE_H, k = im.height / dh, srcW = im.width;
-    for (let i = 0; i < p.tiles; i++) {
-      const tx = p.x + i * 8, w = Math.min(8, p.x + p.w - tx);
+    const [i0, i1] = ledgeRange(p);
+    for (let i = i0; i < i1; i++) {
+      const tx = p.x + i * 8, w = i < 0 || i >= p.tiles ? 8 : Math.min(8, p.x + p.w - tx);
       const off = live ? p.offsetAt(tx + 4) : 0;
       const sx = ((tx * k) % srcW + srcW) % srcW;
       const sw = Math.min(w * k, srcW - sx);
@@ -135,18 +373,47 @@
     }
   }
 
+  // Quake Stone: squashes, flashes white and flares when bumped (elastic settle over ~0.5 s)
+  let quakeAt = -99;
+  G.on('quake', () => { quakeAt = G.Game ? G.Game.t : 0; });
+  G.on('qaReset', () => { quakeAt = -99; });
+  const QK = [[0, 0.7], [0.05, 0.9], [0.12, 1.18], [0.19, 0.8], [0.28, 1.07], [0.38, 0.97], [0.5, 1]]; // [time, scaleY]
   const baseQuake = A.quakeStone;
   A.quakeStone = function (c, p, t, charges) {
     if (!IMG.quake) return baseQuake(c, p, t, charges);
     const off = p.offsetAt(0);
-    c.drawImage(IMG.quake, p.x - 1, p.y + off - 1, p.w + 2, p.h + 2);
+    const el = G.Game ? G.Game.t - quakeAt : 99;
+    let sx = 1, sy = 1, flash = 0;
+    if (el >= 0 && el < QK[QK.length - 1][0]) {
+      // impact squash -> pop-up stretch -> landing squash -> settle
+      let i = 1;
+      while (QK[i][0] < el) i++;
+      const [t0, a0] = QK[i - 1], [t1, a1] = QK[i], u = (el - t0) / (t1 - t0), e = u * u * (3 - 2 * u);
+      sy = a0 + (a1 - a0) * e; sx = 1 + (1 - sy) * 0.9;
+      flash = clamp01(1 - el / 0.4);
+    } else if (p.bumps.length) {
+      const k = Math.sin(Math.PI * clamp01(p.bumps[0].t / 0.2));
+      sx = 1 + 0.12 * k; sy = 1 - 0.14 * k;
+    }
+    const cx = p.x + p.w / 2, cy = p.y + p.h / 2 + off;
     const col = charges >= 3 ? '255,179,71' : charges === 2 ? '255,209,102' : '255,107,90';
-    c.save(); c.globalCompositeOperation = 'lighter';
-    const g = c.createRadialGradient(p.x + p.w / 2, p.y + p.h / 2 + off, 0, p.x + p.w / 2, p.y + p.h / 2 + off, 14);
-    g.addColorStop(0, `rgba(${col},${0.35 + Math.sin(t * 4) * 0.15})`); g.addColorStop(1, `rgba(${col},0)`);
-    c.fillStyle = g; c.fillRect(p.x - 10, p.y - 10 + off, p.w + 20, p.h + 20);
+    A.drawGlow(c, cx, cy, 16 + flash * 26, col, 0.42 + Math.sin(t * 4) * 0.15 + flash * 0.6);
+    const dw = p.w + 2, dh = p.h + 2;
+    const v = variant('quake', dh);
+    c.save();
+    c.translate(cx, p.y + p.h + off + 1);
+    c.scale(sx, sy);
+    drawVS(c, v, -dw / 2, -dh, dw, dh);
+    if (flash > 0) { c.globalAlpha = flash; drawVS(c, variant('quake', dh, '#ffffff', 0.85), -dw / 2, -dh, dw, dh); c.globalAlpha = 1; }
     c.restore();
-    for (let i = 0; i < 3; i++) { c.fillStyle = i < charges ? `rgb(${col})` : '#2b2640'; c.fillRect(p.x + 2 + i * 5.5, p.y - 3 + off, 4, 1.5); }
+    if (flash > 0) A.drawGlow(c, cx, cy, 10 + flash * 10, '255,250,220', flash * 0.8);
+    // charge pips: little glowing gems on the stone's crown
+    for (let i = 0; i < 3; i++) {
+      const x = p.x + 4 + i * 5.5, y = p.y - 2.5 + off + (1 - sy) * (p.h + 2);
+      if (i < charges) A.drawGlow(c, x + 1.5, y + 0.75, 4, col, 0.5);
+      c.fillStyle = '#1c0b14'; c.fillRect(x - 0.5, y - 0.5, 4, 2.5);
+      c.fillStyle = i < charges ? `rgb(${col})` : '#3b3350'; c.fillRect(x, y, 3, 1.5);
+    }
   };
 
   const baseBurrow = A.burrow;
@@ -154,7 +421,7 @@
     if (!IMG.log) return baseBurrow(c, x, y, flip);
     const dw = 36, dh = dw * IMG.log.height / IMG.log.width;
     c.save(); c.translate(x, y); if (flip) c.scale(-1, 1);
-    c.drawImage(IMG.log, -6, -dh + 1, dw, dh);
+    drawVS(c, variant('log', dh), -6, -dh + 1, dw, dh);
     c.restore();
   };
 
@@ -166,25 +433,26 @@
     if (!IMG[pre + '_idle']) return basePlayer(c, p, t);
     const moving = p.onGround && Math.abs(p.vx) > 12;
     const animated = has(pre, 'idle1') && has(pre, 'run1');
-    let im, f;
+    let key, f;
     if (animated) {
       let name;
       if (p.dead) name = null;
       else if (!p.onGround) name = p.vy < 0 ? 'jump' : 'fall';
       else if (moving) name = cycle(pre, 'run', 4, p.anim / 8);
       else name = (t + p.idx * 0.7) % 2.6 > 2.45 ? 'idle2' : (t % 1.2 < 0.6 ? 'idle1' : 'idle2');
-      im = name && has(pre, name) ? fr(pre, name) : IMG[pre + '_dead'];
-      if (!im) return basePlayer(c, p, t);
-      f = 21 / fr(pre, 'idle1').height;
-      if (p.dead) f = 21 / IMG[pre + '_idle'].height;
+      key = name && has(pre, name) ? `${pre}_${name}` : pre + '_dead';
+      if (!IMG[key]) return basePlayer(c, p, t);
+      f = PLAYER_H / fr(pre, 'idle1').height;
+      if (p.dead) f = PLAYER_H / IMG[pre + '_idle'].height;
     } else {
       let name = 'idle';
       if (p.dead) name = 'dead';
       else if (!p.onGround) name = p.vy < 0 ? 'jump' : 'run';
       else if (moving) name = Math.floor(p.anim / 10) % 2 ? 'run' : 'idle';
-      im = IMG[pre + '_' + name] || IMG[pre + '_idle'];
-      f = 21 / IMG[pre + '_idle'].height;
+      key = IMG[pre + '_' + name] ? pre + '_' + name : pre + '_idle';
+      f = PLAYER_H / IMG[pre + '_idle'].height;
     }
+    const im = IMG[key];
     const dw = im.width * f, dh = im.height * f;
     const blink = p.invuln > 0 && !p.dead && Math.floor(t * 18) % 2 === 0;
     c.save();
@@ -193,7 +461,9 @@
     if (moving && !animated) c.translate(0, -Math.abs(Math.sin(p.anim * 0.16)) * 1.2);
     c.scale(p.facing * p.sx, p.sy);
     if (blink) c.globalAlpha = 0.35;
-    c.drawImage(im, -dw / 2, -dh + 1, dw, dh);
+    // subtle team-colour rim so P1 (amber) and P2 (teal) never get lost in a crowd
+    if (!p.dead) drawAura(c, aura(key, dh, TEAM[p.idx ? 1 : 0]), -dw / 2, -dh + 1, 0.5 + 0.1 * Math.sin(t * 3 + p.idx));
+    drawV(c, variant(key, dh), -dw / 2, -dh + 1);
     c.restore();
     if (p.shield && !p.dead) {
       c.save(); c.globalAlpha = 0.45 + Math.sin(t * 6) * 0.1;
@@ -203,7 +473,7 @@
     }
     if (p.megaT > 0 && !p.dead) { c.save(); c.globalAlpha = 0.5 + Math.sin(t * 12) * 0.3; c.fillStyle = '#c77dff'; c.fillRect(p.x - 1, p.y - 5, p.w + 2, 2); c.restore(); }
     if (p.swiftT > 0 && !p.dead && Math.abs(p.vx) > 40) { c.save(); c.globalAlpha = 0.35; c.fillStyle = '#e8f4ff'; c.fillRect(p.x - Math.sign(p.vx) * 7, p.y + 6, p.w, 1.5); c.fillRect(p.x - Math.sign(p.vx) * 11, p.y + 11, p.w, 1.5); c.restore(); }
-    if (p.stunT > 0 && !p.dead) A.stars(c, p.x + p.w / 2, p.y - 6, t);
+    if (p.stunT > 0 && !p.dead) A.stars(c, p.x + p.w / 2, p.y - 7, t, { n: 3, rx: 7, ry: 2.2, size: 4 });
   };
 
   // ------------------------------------------------------------- enemies
@@ -211,47 +481,77 @@
   A.enemy = function (c, e, t) {
     const key = e.type === 'mini' ? 'blob' : e.type;
     if (!IMG[key] || (e.type === 'mole' && e.state === 'under')) return baseEnemy(c, e, t);
-    const dazed = e.state === 'dazed';
+    const dazed = e.state === 'dazed', kicked = e.state === 'kicked';
     const ti = Math.min(3, (e.tier || 0) + (e.angry ? 1 : 0) + (e.frenzy ? 1 : 0));
-    const white = (e.flash > 0 && Math.floor(t * 30) % 2 === 0) || (dazed && e.dazeT < 1.5 && Math.floor(t * 12) % 2 === 0);
+    const dz = dazed ? Math.max(0, e.dazeT || 0) : 9;
+    const urg = dazed ? clamp01(1 - dz / 1.6) : 0; // wake-up warning ramps over the last 1.6 s
+    const white = (e.flash > 0 && Math.floor(t * 30) % 2 === 0) || (dazed && dz < 1.6 && Math.floor(t * (9 + 12 * urg)) % 2 === 0);
     // pick an animation frame if this creature has frames
     let akey = key, hang = false, framed = false;
     const fast = 1 + 0.28 * ti;
     if (has(key, 'walk1') || has(key, 'fly1') || has(key, 'fx1')) {
       let name = null;
-      if (dazed || e.state === 'kicked') name = has(key, 'dazed') ? 'dazed' : null;
+      if (dazed || kicked) name = has(key, 'dazed') ? 'dazed' : null;
       else if (e.type === 'bat') name = e.state === 'perch' && has(key, 'hang') ? 'hang' : cycle(key, 'fly', 4, t * 14 + e.anim);
       else if (e.type === 'sting') name = cycle(key, 'fly', 4, t * 18 + e.anim * 3);
       else name = cycle(key, 'walk', 4, e.anim * 7 * fast * (e.type === 'mini' ? 1.6 : 1));
-      if (!name && (dazed || e.state === 'kicked')) name = cycle(key, e.type === 'bat' || e.type === 'sting' ? 'fly' : 'walk', 4, 0);
+      if (!name && (dazed || kicked)) name = cycle(key, e.type === 'bat' || e.type === 'sting' ? 'fly' : 'walk', 4, 0);
       if (name) { akey = `${key}_${name}`; framed = true; hang = name === 'hang'; }
     }
-    const refFrame = key === 'blob' ? 'walk2' : has(key, 'walk1') ? 'walk1' : 'fly1'; // blob walk1 is the squashed pose
-    const refKey = framed ? `${key}_${refFrame}` : key;
-    let im = IMG[akey];
-    if (white) im = tint(akey, '#ffffff', 0.75);
-    else if (TIER_TINT[ti]) im = tint(akey, TIER_TINT[ti][0], TIER_TINT[ti][1]);
-    const dh = (SPEC[e.type] || 13) * (framed ? IMG[akey].height / IMG[refKey].height : 1), dw = dh * im.width / im.height;
+    const dh = enemyDH(e.type, key, akey, framed), dw = dh * IMG[akey].width / IMG[akey].height;
+    const tt = white ? WHITE : TIER_TINT[ti];
+    const v = tt ? variant(akey, dh, tt[0], tt[1]) : variant(akey, dh);
+    // glowing aura: angry / frenzied / tier >= 2 critters read as dangerous at a glance
+    let auraRgb = null, auraA = 0, shakeArm = 0;
+    if (!kicked) {
+      if (e.frenzy) { auraRgb = '255,40,40'; auraA = 0.8 + 0.2 * Math.sin(t * 20); }
+      else if (e.angry) { auraRgb = '255,80,50'; auraA = 0.62 + 0.2 * Math.sin(t * 11); }
+      else if ((e.tier || 0) >= 3) { auraRgb = '255,50,80'; auraA = 0.6 + 0.2 * Math.sin(t * 9); }
+      else if ((e.tier || 0) >= 2) { auraRgb = '255,150,50'; auraA = 0.7 + 0.2 * Math.sin(t * 6); }
+      if (dazed) auraA *= 0.4;
+      // danglers: armed (about to drop) or diving -> hot red outline as a dive-bomb warning
+      if (e.type === 'bat' && (e.state === 'swoop' || (e.state === 'perch' && e.cool != null && e.cool < 0.7))) {
+        const arm = e.state === 'swoop' ? 1 : clamp01(1 - e.cool / 0.7);
+        auraRgb = '255,50,50'; auraA = Math.max(auraA, (0.45 + 0.4 * Math.abs(Math.sin(t * 14))) * arm);
+        if (e.state === 'perch') shakeArm = Math.sin(t * 55) * 0.6 * arm;
+      }
+    }
+    if (framed && (tt || auraRgb) && !kicked && !dazed) {
+      const jobs = [];
+      for (const f of ANIM[key]) {
+        const ak = `${key}_${f}`, h = enemyDH(e.type, key, ak, true);
+        if (tt) jobs.push(() => variant(ak, h, tt[0], tt[1]));
+        if (auraRgb) jobs.push(() => aura(ak, h, auraRgb));
+      }
+      prefetch(e.type + '|' + (tt ? tt[0] : '') + '|' + auraRgb, jobs);
+    }
     const dazedFrame = framed && akey.endsWith('_dazed');
-    let shakeX = dazed && e.dazeT < 1.5 ? Math.sin(t * 60) * 0.8 : 0;
+    let shakeX = shakeArm + (dazed && dz < 1.6 ? Math.sin(t * 60) * (0.5 + 0.9 * urg) : 0);
+    if (e.frenzy && !dazed && !kicked) shakeX += Math.sin(t * 53) * 0.7;
     c.save();
     c.translate(e.x + e.w / 2 + shakeX, e.y + e.h);
-    if (e.state === 'kicked') { c.translate(0, -dh / 2); c.rotate(e.rot); c.translate(0, dh / 2); }
-    if (e.state === 'emerge') c.globalAlpha = Math.min(1, e.t * 2);
+    if (kicked) { c.translate(0, -dh / 2); c.rotate(e.rot); c.translate(0, dh / 2); }
+    if (e.state === 'emerge') c.globalAlpha = Math.min(1, 0.55 + e.t * 1.5);
     const upside = ((dazed && e.type !== 'bat') || e.state === 'perch') && !dazedFrame && !hang;
     if (upside) { c.translate(0, -dh / 2); c.scale(1, -1); c.translate(0, dh / 2); }
     c.scale(e.dir < 0 ? -1 : 1, 1);
     let sx = 1, sy = 1;
     const walking = e.state === 'walk' || e.state === 'emerge';
     if (walking && e.type !== 'sting') { const ph = e.anim * (e.type === 'mini' ? 16 : 10), amp = framed ? 0.5 : 1; sy = 1 + Math.sin(ph) * 0.06 * amp; sx = 1 - Math.sin(ph) * 0.05 * amp; }
-    if (e.type === 'blob' || e.type === 'mini') { c.globalAlpha *= 0.9; if (!dazed) { sx *= 1 + Math.sin(e.anim * 6) * 0.06; sy *= 1 - Math.sin(e.anim * 6) * 0.06; } }
+    if (e.type === 'blob' || e.type === 'mini') { c.globalAlpha *= 0.96; if (!dazed) { sx *= 1 + Math.sin(e.anim * 6) * 0.06; sy *= 1 - Math.sin(e.anim * 6) * 0.06; } }
     if (e.type === 'sting' && !dazed) sy *= 1 + Math.sin(t * 40) * 0.04;
     if (e.type === 'bat' && !framed && ['swoop', 'return', 'flyin'].includes(e.state)) sy *= 0.85 + Math.abs(Math.sin(t * 16)) * 0.3;
     c.scale(sx, sy);
-    if (hang) c.drawImage(im, -dw / 2, -e.h, dw, dh); // hangs from the ledge underside
-    else c.drawImage(im, -dw / 2, -dh + (e.type === 'bat' ? 2 : 1), dw, dh);
+    const x0 = -dw / 2, y0 = hang ? -e.h : -dh + (e.type === 'bat' ? 2 : 1); // bats hang from the ledge underside
+    if (auraRgb) drawAura(c, aura(akey, dh, auraRgb), x0, y0, auraA);
+    drawV(c, v, x0, y0);
     c.restore();
-    if (dazed) A.stars(c, e.x + e.w / 2, e.y - 4, t);
+    if (dazed) {
+      const full = e.dazeTime ? e.dazeTime() : 4;
+      A.stars(c, e.x + e.w / 2, e.y - 7, t, { n: 3, rx: 9.5, ry: 2.8, size: 5.6, urgency: urg, frac: dz / full });
+    } else if ((e.frenzy || e.angry) && !kicked && e.state !== 'perch') {
+      A.angerMark(c, e.x + e.w / 2 + (e.dir < 0 ? -5 : 5), e.y - 4, t, e.frenzy ? 1.1 : 0.85);
+    }
   };
   const basePreview = A.enemyPreview;
   A.enemyPreview = function (c, type, x, y, t) {
@@ -263,16 +563,16 @@
   const baseWisp = A.wisp;
   A.wisp = function (c, w, t) {
     if (!IMG.wisp) return baseWisp(c, w, t);
-    const x = w.x + 5, y = w.y + 5, r = 5 + Math.sin(t * 20) * 0.8;
-    c.save(); c.globalCompositeOperation = 'lighter';
-    const g = c.createRadialGradient(x, y, 0, x, y, r * 2.6);
-    g.addColorStop(0, 'rgba(255,170,60,0.55)'); g.addColorStop(1, 'rgba(255,60,20,0)');
-    c.fillStyle = g; c.fillRect(x - r * 3, y - r * 3, r * 6, r * 6);
-    c.restore();
+    const x = w.x + 5, y = w.y + 5;
+    A.drawGlow(c, x, y, 13 + Math.sin(t * 20) * 2, '255,140,50', 0.6);
     const nm = cycle('wisp', 'fx', 4, t * 12 + w.x * 0.1);
-    const wim = nm ? fr('wisp', nm) : IMG.wisp;
-    const dh = 13 * (nm ? wim.height / fr('wisp', 'fx1').height : 1) + (nm ? 0 : Math.sin(t * 24) * 0.8), dw = dh * wim.width / wim.height;
-    c.drawImage(wim, x - dw / 2, y + 5 - dh, dw, dh);
+    const wkey = nm ? 'wisp_' + nm : 'wisp';
+    const wim = IMG[wkey];
+    const dh = 13 * (nm ? wim.height / fr('wisp', 'fx1').height : 1), dw = dh * wim.width / wim.height;
+    const k = nm ? 1 : 1 + Math.sin(t * 24) * 0.06;
+    c.save(); c.translate(x, y + 5); c.scale(1, k);
+    drawV(c, variant(wkey, dh), -dw / 2, -dh);
+    c.restore();
   };
 
   // smoke puff when a wisp is snuffed
@@ -288,49 +588,115 @@
   // ------------------------------------------------------------- boss
   const baseBoss = A.boss;
   const PHASE_TINT = [null, ['#c8a040', 0.18], ['#e05030', 0.28], ['#ff2040', 0.38]];
+  // feature points per painted frame, as fractions of the frame (x from its left edge, facing right)
+  const EYES = {
+    walk1: [[0.678, 0.314], [0.909, 0.31]], walk2: [[0.706, 0.316], [0.943, 0.317]], walk3: [[0.751, 0.314], [0.952, 0.313]],
+    spit: [[0.625, 0.151], [0.856, 0.066]], leap: [[0.658, 0.218], [0.885, 0.207]], dazed: [[0.748, 0.705]],
+  };
+  const CRYSTALS = { walk1: [0.32, 0.14], walk2: [0.32, 0.14], walk3: [0.3, 0.14], spit: [0.26, 0.24], leap: [0.28, 0.16], dazed: [0.45, 0.86] };
+  const MOUTH = [0.8, 0.36], BELLY = [0.55, 0.3];
+  const ease = (x) => 1 - (1 - x) * (1 - x);
   A.boss = function (c, b, t) {
     if (b.dead) return;
     if (!IMG.boss) return baseBoss(c, b, t);
-    const dazed = b.state === 'dazed', dying = b.state === 'dying';
+    const st = b.state, dazed = st === 'dazed', dying = st === 'dying', windup = st === 'windup';
     const fl = (b.flash > 0 || b.invuln > 0) && Math.floor(t * 24) % 2 === 0;
-    let bkey = 'boss', bframed = false;
+    let nm = null, bkey = 'boss', bframed = false;
     if (has('boss', 'walk1')) {
-      let nm;
       if (dazed || dying) nm = 'dazed';
-      else if (b.state === 'spit' || b.mouth > 0) nm = 'spit';
-      else if (b.state === 'leap' || b.state === 'enter' || !b.onGround) nm = 'leap';
+      else if (st === 'spit' || b.mouth > 0) nm = 'spit';
+      else if (windup) nm = 'walk1';
+      else if (st === 'leap' || st === 'enter' || !b.onGround) nm = 'leap';
       else nm = cycle('boss', 'walk', 3, b.anim * (b.charging ? 12 : 6));
-      if (nm && has('boss', nm)) { bkey = 'boss_' + nm; bframed = true; }
+      if (nm && has('boss', nm)) { bkey = 'boss_' + nm; bframed = true; } else nm = null;
     }
-    let im = IMG[bkey];
-    const pi = Math.min(3, (b.phase || 1) - 1 + (b.charging ? 1 : 0));
-    if (fl) im = tint(bkey, '#ffffff', 0.7);
-    else if (dying) im = tint(bkey, '#401030', 0.45);
-    else if (PHASE_TINT[pi]) im = tint(bkey, PHASE_TINT[pi][0], PHASE_TINT[pi][1]);
-    const dh = 58 * (bframed ? IMG[bkey].height / IMG.boss_walk1.height : 1), dw = dh * im.width / im.height;
-    const bossDazedFrame = bframed && bkey === 'boss_dazed';
+    const phase = b.phase || 1;
+    const pi = Math.min(3, phase - 1 + (b.charging ? 1 : 0));
+    let tt = PHASE_TINT[pi];
+    if (fl) tt = ['#ffffff', 0.7];
+    else if (dying) tt = ['#401030', 0.45];
+    const dh = bossDH(bkey, bframed), dw = dh * IMG[bkey].width / IMG[bkey].height;
+    const v = tt ? variant(bkey, dh, tt[0], tt[1]) : variant(bkey, dh);
+    const wd = b.windupDur || (G.BOSS && G.BOSS.windup) || 0.45;
+    const we = windup ? ease(clamp01(b.t / wd)) : 0;
     const wob = b.wobble > 0 ? Math.sin(t * 60) * 2 : 0;
-    c.save();
-    c.translate(b.x + b.w / 2 + wob + (dying ? (Math.random() - 0.5) * 4 : 0), b.y + b.h);
-    if (dazed && !bossDazedFrame) { c.translate(0, -b.h / 2); c.scale(1, -1); c.translate(0, b.h / 2); }
-    c.scale(b.dir < 0 ? -1 : 1, 1);
+    // squash & stretch
     const breathe = Math.sin(t * 3) * 0.025;
     const gulp = b.mouth > 0 ? Math.sin(t * 30) * 0.05 : 0;
-    const walkBob = b.state === 'walk' && b.onGround && !bframed ? Math.abs(Math.sin(b.anim * 8)) * 1.5 : 0;
+    let sx = 1 - breathe + gulp, sy = 1 + breathe - gulp, ox = 0, rot = 0, lift = 0;
+    if (windup) { sx *= 1 + 0.16 * we; sy *= 1 - 0.2 * we; ox = Math.sin(t * 70) * 1.3 * we; }
+    if (st === 'leap' && b.t < 0.2) { const k = 1 - b.t / 0.2; sx *= 1 - 0.12 * k; sy *= 1 + 0.16 * k; }
+    if (dazed) { rot = Math.sin(t * 4.2) * 0.075; lift = Math.abs(Math.sin(t * 4.2)) * 0.8; } // rocking on its back
+    const walkBob = st === 'walk' && b.onGround && !bframed ? Math.abs(Math.sin(b.anim * 8)) * 1.5 : 0;
+    // aura: windup (red-orange, building), flipped (gold = vulnerable), phase 2+ (hotter, faster)
+    let auraRgb = null, auraA = 0;
+    if (windup) { auraRgb = '255,90,40'; auraA = 0.35 + 0.65 * we * (0.75 + 0.25 * Math.sin(t * 40)); }
+    else if (dazed) { auraRgb = '255,215,110'; auraA = 0.45 + 0.25 * Math.sin(t * 7); }
+    else if (!dying && pi >= 1) { auraRgb = pi >= 2 ? '255,40,60' : '255,120,40'; auraA = (pi >= 2 ? 0.55 : 0.4) + 0.2 * Math.sin(t * (pi >= 2 ? 9 : 5)); }
+    if (bframed) {
+      prefetch('boss', [].concat(...ANIM.boss.map((f) => {
+        const k = 'boss_' + f, h = bossDH(k, true);
+        return [() => variant(k, h, '#ffffff', 0.7), () => variant(k, h, PHASE_TINT[1][0], PHASE_TINT[1][1]),
+          () => variant(k, h, PHASE_TINT[2][0], PHASE_TINT[2][1]), () => aura(k, h, '255,120,40'), () => aura(k, h, '255,40,60')];
+      })).concat([() => aura('boss_walk1', bossDH('boss_walk1', true), '255,90,40'), () => aura('boss_dazed', bossDH('boss_dazed', true), '255,215,110')]));
+    }
+    const y0 = -dh + (dazed || dying ? 3 : 2);
+    const x0 = -dw / 2;
+    const P = (u, w) => [x0 + u * dw, y0 + w * dh];
+    c.save();
+    c.translate(b.x + b.w / 2 + wob + ox + (dying ? (Math.random() - 0.5) * 4 : 0), b.y + b.h - lift);
+    if (rot) c.rotate(rot);
+    if (dazed && !bframed) { c.translate(0, -b.h / 2); c.scale(1, -1); c.translate(0, b.h / 2); }
+    c.scale(b.dir < 0 ? -1 : 1, 1);
     c.translate(0, -walkBob);
-    c.scale(1 - breathe + gulp, 1 + breathe - gulp);
-    c.drawImage(im, -dw / 2, -dh + 2, dw, dh);
-    if (b.crack > 0) {
+    c.scale(sx, sy);
+    if (auraRgb && bframed) drawAura(c, aura(bkey, dh, auraRgb), x0, y0, auraA);
+    drawV(c, v, x0, y0);
+    if (bframed && !fl && !dying) {
+      // phase escalation: crystals run hotter, eyes burn red
+      if (pi >= 1 && CRYSTALS[nm]) {
+        const [cx, cy] = P(CRYSTALS[nm][0], CRYSTALS[nm][1]);
+        A.drawGlow(c, cx, cy, dw * 0.36, pi >= 2 ? '255,50,90' : '255,140,60', (pi >= 2 ? 0.62 : 0.5) + 0.18 * Math.sin(t * (pi >= 2 ? 9 : 6)), dh * 0.26);
+      }
+      if ((pi >= 1 || windup || b.charging) && EYES[nm] && !dazed) {
+        for (const [u, w] of EYES[nm]) { const [ex, ey] = P(u, w); A.drawGlow(c, ex, ey, 4.5 + 1.5 * Math.sin(t * 12), '255,40,30', 0.85); }
+      }
+      // spit wind-up: the gullet glows brighter until the minion pops out
+      if (nm === 'spit' && (st !== 'spit' || !b.spat)) {
+        const k = st === 'spit' ? clamp01(b.t / 0.55) : clamp01(b.mouth);
+        const [mx, my] = P(MOUTH[0], MOUTH[1]);
+        A.drawGlow(c, mx, my, 7 + 9 * k + Math.sin(t * 30) * 1.5, '190,255,110', 0.45 + 0.55 * k);
+        A.drawGlow(c, mx, my, 3 + 3 * k, '255,255,220', 0.5 + 0.5 * k);
+      }
+      // flipped: glowing, pulsing target on the exposed belly
+      if (dazed) {
+        const [bx, by] = P(BELLY[0], BELLY[1]);
+        const pz = 0.5 + 0.5 * Math.sin(t * 9);
+        A.drawGlow(c, bx, by, 20 + 5 * pz, '255,210,90', 0.7 + 0.3 * pz, 14 + 3 * pz);
+        const r = 9 + 3 * pz;
+        c.lineCap = 'round';
+        // dark-backed rings so the target reads on the pale belly
+        for (const [lw, col] of [[3, 'rgba(70,20,0,0.55)'], [1.5, `rgba(255,${200 + Math.round(40 * pz)},90,1)`]]) {
+          c.lineWidth = lw; c.strokeStyle = col;
+          c.beginPath(); c.ellipse(bx, by, r, r * 0.72, 0, 0, Math.PI * 2); c.stroke();
+          c.beginPath(); c.ellipse(bx, by, r * 0.42, r * 0.3, 0, 0, Math.PI * 2); c.stroke();
+          c.beginPath();
+          for (const sd of [-1, 1]) { c.moveTo(bx + sd * (r + 1.5), by); c.lineTo(bx + sd * (r + 5), by); c.moveTo(bx, by + sd * (r * 0.72 + 1.5)); c.lineTo(bx, by + sd * (r * 0.72 + 4.5)); }
+          c.stroke();
+        }
+      }
+    }
+    if (b.crack > 0 && !dazed && !dying) {
       c.strokeStyle = 'rgba(255,220,120,0.9)'; c.lineWidth = 1.2;
       for (let i = 0; i < b.crack && i < 4; i++) {
-        c.beginPath(); const sx = -16 + i * 10; c.moveTo(sx, -40); c.lineTo(sx + 3, -33); c.lineTo(sx - 2, -27); c.lineTo(sx + 2, -20); c.stroke();
+        c.beginPath(); const qx = -16 + i * 10; c.moveTo(qx, -40); c.lineTo(qx + 3, -33); c.lineTo(qx - 2, -27); c.lineTo(qx + 2, -20); c.stroke();
       }
     }
     c.restore();
-    if (dazed) A.stars(c, b.x + b.w / 2, b.y - 6, t);
+    if (dazed) A.stars(c, b.x + b.w / 2, b.y - 16, t, { n: 5, rx: 26, ry: 5, size: 7 });
   };
   A.bossPreview = function (c, t) {
-    A.boss(c, { x: -30, y: -40, w: 60, h: 40, dir: 1, state: 'walk', onGround: true, anim: t, phase: 1, crack: 0, wobble: 0, mouth: Math.sin(t * 2) > 0.5 ? 1 : 0, flash: 0, invuln: 0 }, t);
+    A.boss(c, { x: -30, y: -40, w: 60, h: 40, dir: 1, state: 'walk', onGround: true, anim: t, phase: 1, crack: 0, wobble: 0, mouth: Math.sin(t * 2) > 0.5 ? 1 : 0, flash: 0, invuln: 0, spat: true }, t);
   };
 
   // ------------------------------------------------------------- pickups
@@ -342,12 +708,15 @@
     const x = k.x + 4, y = k.y + 4;
     if (k.kind === 'coin') {
       const sx = Math.max(0.15, Math.abs(Math.cos(k.t * 4)));
-      c.drawImage(IMG.coin, x - 4.5 * sx, y - 4.5, 9 * sx, 9);
+      A.drawGlow(c, x, y, 7, '255,210,90', 0.3);
+      c.save(); c.translate(x, y); c.scale(sx, 1);
+      drawV(c, variant('coin', 9), -4.5 * IMG.coin.width / IMG.coin.height, -4.5);
+      c.restore();
       return;
     }
     c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.35;
     c.fillStyle = A.gemColor[k.kind]; c.beginPath(); c.arc(x, y, 7 + Math.sin(t * 6), 0, 7); c.fill(); c.restore();
     const im = IMG[key], dh = 11, dw = dh * im.width / im.height;
-    c.drawImage(im, x - dw / 2, y - dh / 2 + Math.sin(t * 4) * 0.8, dw, dh);
+    drawV(c, variant(key, dh), x - dw / 2, y - dh / 2 + Math.sin(t * 4) * 0.8);
   };
 })();

@@ -215,13 +215,218 @@
     if (p.stunT > 0 && !p.dead) A.stars(c, p.x + p.w / 2, p.y - 4, t);
   };
 
-  A.stars = function (c, x, y, t) {
-    for (let i = 0; i < 3; i++) {
-      const a = t * 6 + (i * Math.PI * 2) / 3;
-      c.fillStyle = i % 2 ? '#ffd166' : '#fff';
-      c.fillRect(Math.round(x + Math.cos(a) * 7) - 1, Math.round(y + Math.sin(a) * 2) - 1, 2, 2);
+  // ---------------------------------------------------------- shared cached FX sprites
+  // Everything below is pre-rendered once per display scale (no per-frame gradients/canvases).
+  const dispScale = () => (G.Main && G.Main.scale) || 1;
+  A.dispScale = dispScale;
+  const mkCanvas = (w, h) => { const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.ceil(w)); cv.height = Math.max(1, Math.ceil(h)); return cv; };
+  A.mkCanvas = mkCanvas;
+
+  // soft radial glow, one 64px sprite per colour ('r,g,b'); drawn additively
+  const glowCache = {};
+  function glowSprite(rgb) {
+    let cv = glowCache[rgb];
+    if (cv) return cv;
+    cv = mkCanvas(64, 64);
+    const g = cv.getContext('2d');
+    const rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    rg.addColorStop(0, `rgba(${rgb},1)`); rg.addColorStop(0.3, `rgba(${rgb},0.55)`);
+    rg.addColorStop(0.65, `rgba(${rgb},0.16)`); rg.addColorStop(1, `rgba(${rgb},0)`);
+    g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+    return (glowCache[rgb] = cv);
+  }
+  A.glowSprite = glowSprite;
+  A.drawGlow = function (c, x, y, r, rgb, a, ry) {
+    if (a <= 0.01 || r <= 0) return;
+    const pa = c.globalAlpha, op = c.globalCompositeOperation, q = c.imageSmoothingQuality;
+    // soft gradients don't need the (costly) high-quality resampler
+    c.globalCompositeOperation = 'lighter'; c.globalAlpha = pa * Math.min(1, a); c.imageSmoothingQuality = 'low';
+    const h = ry == null ? r : ry;
+    c.drawImage(glowSprite(rgb), x - r, y - h, r * 2, h * 2);
+    c.globalAlpha = pa; c.globalCompositeOperation = op; c.imageSmoothingQuality = q;
+  };
+
+  // soft contact shadow (dark ellipse), one sprite
+  let shadowCv = null;
+  A.shadow = function (c, x, y, w, a) {
+    if (a <= 0.02) return;
+    if (!shadowCv) {
+      shadowCv = mkCanvas(64, 64);
+      const g = shadowCv.getContext('2d');
+      const rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      rg.addColorStop(0, 'rgba(6,2,12,0.95)'); rg.addColorStop(0.55, 'rgba(6,2,12,0.6)'); rg.addColorStop(1, 'rgba(6,2,12,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+    }
+    const pa = c.globalAlpha;
+    c.globalAlpha = pa * Math.min(1, a);
+    c.drawImage(shadowCv, x - w / 2, y - w * 0.16, w, w * 0.32);
+    c.globalAlpha = pa;
+  };
+
+  // dizzy star: outlined 5-point star, cached per colour at display resolution (8 logical px box)
+  const starCache = {};
+  function starSprite(col) {
+    const s = dispScale(), id = col + s;
+    if (starCache[id]) return starCache[id];
+    const L = 8, cv = mkCanvas(L * s, L * s), g = cv.getContext('2d');
+    g.scale(s, s); g.translate(L / 2, L / 2);
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? 1.45 : 3.3, a = -Math.PI / 2 + (i * Math.PI) / 5;
+      g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    g.closePath();
+    g.lineJoin = 'round'; g.lineWidth = 1.3; g.strokeStyle = '#1c0b14'; g.stroke();
+    g.fillStyle = col; g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.85)'; g.beginPath(); g.arc(-0.7, -0.8, 0.8, 0, Math.PI * 2); g.fill();
+    return (starCache[id] = cv);
+  }
+  A.starSprite = starSprite;
+  const STAR_COL = ['#ffe066', '#ffb03a', '#ff4a3a'];
+  // Orbiting dizzy stars. o: { n, rx, ry, size (logical px), urgency 0..1 (wake-up warning), frac (time left 0..1) }
+  A.stars = function (c, x, y, t, o = {}) {
+    const n = o.n || 3, rx = o.rx || 8, ry = o.ry || 2.6, size = o.size || 4.6, u = o.urgency || 0;
+    const spin = t * (5 + 9 * u);
+    const col = STAR_COL[u > 0.66 ? 2 : u > 0.25 ? 1 : 0];
+    if (o.frac != null) {
+      // countdown halo: the orbit ring itself drains as the wake-up nears
+      c.save();
+      c.lineWidth = 0.9; c.lineCap = 'round';
+      c.strokeStyle = u > 0.25 ? `rgba(255,${Math.round(150 - 110 * u)},60,${0.5 + 0.4 * u})` : 'rgba(255,240,190,0.45)';
+      c.beginPath(); c.ellipse(x, y, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, Math.min(1, o.frac))); c.stroke();
+      c.restore();
+    }
+    const im = starSprite(col);
+    for (let i = 0; i < n; i++) {
+      const a = spin + (i * Math.PI * 2) / n, depth = Math.sin(a);
+      const sz = size * (0.82 + 0.18 * depth) * (u > 0.66 ? 1 + 0.15 * Math.sin(t * 30 + i) : 1);
+      const box = sz * 8 / 6.6;
+      c.drawImage(im, x + Math.cos(a) * rx - box / 2, y + depth * ry - box / 2, box, box);
     }
   };
+
+  // classic "anger vein" mark for angry / frenzied critters
+  A.angerMark = function (c, x, y, t, s = 1) {
+    const k = s * (1 + 0.18 * Math.abs(Math.sin(t * 9)));
+    c.save(); c.translate(x, y); c.scale(k, k);
+    c.lineCap = 'round';
+    for (const [w, col] of [[2.6, '#2a0608'], [1.3, '#ff4a3a']]) {
+      c.lineWidth = w; c.strokeStyle = col; c.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2 + Math.PI / 4, cx = Math.cos(a) * 2.2, cy = Math.sin(a) * 2.2;
+        c.moveTo(cx + Math.cos(a + 1.2) * 1.4, cy + Math.sin(a + 1.2) * 1.4);
+        c.quadraticCurveTo(cx * 0.35, cy * 0.35, cx + Math.cos(a - 1.2) * 1.4, cy + Math.sin(a - 1.2) * 1.4);
+      }
+      c.stroke();
+    }
+    c.restore();
+  };
+
+  // ---------------------------------------------------------- boss telegraphs (in-world)
+  // Landing reticle on the target ledge during 'windup' and 'leap' (needs boss.leap).
+  A.bossTelegraph = function (c, b, t) {
+    const L = b.leap, st = b.state;
+    if (b.dead) return;
+    let k, cx, plat, gy;
+    if (st === 'enter') {
+      // dropping into the arena: mark the ledge it will crash onto
+      cx = b.x + b.w / 2;
+      for (const p of G.level.plats) if (!p.hidden && cx >= p.x && cx <= p.x + p.w && p.y >= b.y + b.h - 1 && (!plat || p.y < plat.y)) plat = p;
+      if (!plat) return;
+      gy = plat.y;
+      k = Math.max(0.25, Math.min(1, 1 - (gy - b.y - b.h) / 260));
+    } else {
+      if (!L || (st !== 'windup' && st !== 'leap')) return;
+      const wd = b.windupDur || (G.BOSS && G.BOSS.windup) || 0.45;
+      k = st === 'windup' ? 0.25 + 0.25 * Math.min(1, b.t / wd) : 0.5 + 0.5 * Math.min(1, b.t / (L.dur || 0.85));
+      cx = L.x1 + b.w / 2;
+      plat = L.plat;
+      gy = plat ? plat.y + (plat.offsetAt ? plat.offsetAt(cx) : 0) : L.y1 + b.h;
+    }
+    const hw = b.w / 2 + 8; // 76 logical px wide at full size
+    const beat = 0.5 + 0.5 * Math.sin(t * (9 + 22 * k));
+    c.save();
+    // warning column rising off the target
+    A.drawGlow(c, cx, gy - 10, hw * 1.1, '255,70,40', 0.18 + 0.3 * k + 0.12 * beat, 22);
+    // landing shadow: grows and darkens as the boss comes down
+    A.shadow(c, cx, gy, hw * 2 * (0.55 + 0.45 * k), 0.45 + 0.5 * k);
+    // glowing reticle: danger-zone fill + ring
+    c.globalCompositeOperation = 'lighter';
+    const ry = 4.2;
+    c.fillStyle = `rgba(255,60,30,${0.1 + 0.22 * k + 0.08 * beat})`;
+    c.beginPath(); c.ellipse(cx, gy, hw, ry, 0, 0, Math.PI * 2); c.fill();
+    for (const [lw, a] of [[4, 0.25 + 0.3 * k], [1.4, 0.6 + 0.4 * beat]]) {
+      c.lineWidth = lw; c.strokeStyle = `rgba(255,${Math.round(110 - 60 * k)},40,${Math.min(1, a)})`;
+      c.beginPath(); c.ellipse(cx, gy, hw, ry, 0, 0, Math.PI * 2); c.stroke();
+    }
+    // inner ring tightens with k
+    c.lineWidth = 0.8; c.strokeStyle = `rgba(255,200,120,${0.35 + 0.5 * beat})`;
+    c.beginPath(); c.ellipse(cx, gy, hw * (0.62 - 0.22 * k), ry * (0.62 - 0.22 * k), 0, 0, Math.PI * 2); c.stroke();
+    c.globalCompositeOperation = 'source-over';
+    // lock-on brackets converge from outside onto the ring
+    const gap = hw + 10 * (1 - k) + 1.5;
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    for (const sd of [-1, 1]) {
+      const x0 = cx + sd * gap;
+      for (const [lw, col] of [[2.8, '#2a0608'], [1.3, k > 0.75 && beat > 0.5 ? '#fff0c0' : '#ff6a3a']]) {
+        c.lineWidth = lw; c.strokeStyle = col; c.beginPath();
+        c.moveTo(x0 - sd * 5, gy - 6); c.lineTo(x0, gy - 6); c.lineTo(x0, gy + 4); c.lineTo(x0 - sd * 5, gy + 4); c.stroke();
+      }
+    }
+    // incoming chevrons sliding down onto the target
+    for (let i = 0; i < 3; i++) {
+      const ph = (t * 2.4 + i / 3) % 1;
+      const yy = gy - 34 + ph * 22, a = Math.sin(ph * Math.PI) * (0.45 + 0.55 * k);
+      c.globalAlpha = a;
+      for (const [lw, col] of [[3, '#2a0608'], [1.5, '#ff7a3a']]) {
+        c.lineWidth = lw; c.strokeStyle = col; c.beginPath();
+        c.moveTo(cx - 6, yy - 3.5); c.lineTo(cx, yy + 1.5); c.lineTo(cx + 6, yy - 3.5); c.stroke();
+      }
+    }
+    c.restore();
+  };
+
+  // Crack meter: crackNeed pips floating above the boss (lit pips glow), shown while cracked or flipped.
+  A.bossPips = function (c, b, t) {
+    if (!b || b.dead || b.state === 'dying') return;
+    const dz = b.state === 'dazed';
+    if (!(b.crack > 0) && !dz) return;
+    const need = Math.max(1, Math.min(6, b.crackNeed || (G.Game && G.Game.diff && G.Game.diff.crack) || 3));
+    const lit = dz ? need : Math.min(need, b.crack);
+    const cx = b.x + b.w / 2, y = b.y - (dz ? 34 : 28);
+    const sp = 9, x0 = cx - ((need - 1) * sp) / 2;
+    const warn = dz && b.dazeT != null && b.dazeT < 1.2 && Math.floor(t * 10) % 2 === 0;
+    c.save();
+    c.lineJoin = 'round';
+    for (let i = 0; i < need; i++) {
+      const x = x0 + i * sp, on = i < lit;
+      const pulse = on ? 1 + 0.12 * Math.sin(t * 10 + i) : 1;
+      if (on) A.drawGlow(c, x, y, 9 * pulse, dz ? '255,220,120' : '255,170,60', dz ? 0.9 : 0.7);
+      c.beginPath();
+      c.moveTo(x, y - 4.2 * pulse); c.lineTo(x + 3.2 * pulse, y); c.lineTo(x, y + 4.2 * pulse); c.lineTo(x - 3.2 * pulse, y); c.closePath();
+      c.lineWidth = 1.6; c.strokeStyle = '#1c0b14'; c.stroke();
+      c.fillStyle = on ? (warn ? '#ffffff' : dz ? '#ffe27a' : '#ffb347') : 'rgba(60,40,70,0.9)'; c.fill();
+      if (on) { c.fillStyle = 'rgba(255,255,255,0.8)'; c.fillRect(x - 1, y - 2.5, 1, 2); }
+    }
+    c.restore();
+  };
+
+  // Burrow-mouth tell: warm glow (and glinting eyes) inside the log when a critter is about to emerge.
+  A.burrowTell = function (c, x, y, flip, k, t, eyes) {
+    if (k <= 0.02) return;
+    const mx = flip ? x - 22.5 : x + 22.5, my = y - 10;
+    A.drawGlow(c, mx, my, 15, '255,190,90', 0.35 + 0.35 * k, 13);
+    A.drawGlow(c, mx, my, 6, '255,230,160', 0.5 * k, 8);
+    if (eyes) {
+      const bl = Math.floor(t * 3) % 5 === 0 ? 0.3 : 1;
+      c.save(); c.globalAlpha = Math.min(1, k * 1.5);
+      c.fillStyle = '#fff6c8';
+      for (const ex of [-1.6, 1.6]) { c.beginPath(); c.ellipse(mx + ex + (flip ? -0.8 : 0.8), my - 0.5, 0.9, 1.3 * bl, 0, 0, Math.PI * 2); c.fill(); }
+      c.restore();
+    }
+  };
+  A.burrowMouth = function (x, y, flip) { return { x: flip ? x - 22.5 : x + 22.5, y: y - 10, rx: 5.5, ry: 8.5 }; };
+
 
   // ---------------------------------------------------------- enemies
   A.enemy = function (c, e, t) {
