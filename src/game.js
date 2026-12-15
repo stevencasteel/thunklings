@@ -27,6 +27,7 @@
 
     // ------------------------------------------------------------ run / wave flow
     newRun(n) {
+      G.FX.clear(); G.UI.clear();
       this.nPlayers = n;
       this.players = Array.from({ length: n }, (_, i) => new G.Player(i));
       if (n === 1) this.players[0].reset(204, G.FLOOR_Y - G.PLAYER.h);
@@ -47,6 +48,8 @@
       G.Level.clearIce();
       G.level.quake.hidden = this.quake <= 0;
       this.players.forEach((p, idx) => {
+        // shared lives: a partner who ran out rejoins as soon as the team has a life to spare
+        if (p.out && this.lives > 0) { p.out = false; this.lives--; }
         if (p.out) return;
         const x = this.nPlayers === 1 ? 204 : idx === 0 ? 170 : 298;
         p.reset(x, G.FLOOR_Y - p.h);
@@ -80,7 +83,7 @@
       emit('waveClear', { wave: this.wave, def: this.def, flawless: this.flawless });
     },
     nextAfterClear() {
-      if (this.def.boss) { this.state = 'victory'; this.victoryT = 0; G.Audio.music('title'); emit('victory', { loop: this.loop }); return; }
+      if (this.def.boss) { this.state = 'victory'; this.victoryT = 0; this.musicBoost = 0; G.Audio.music('title'); emit('victory', { loop: this.loop }); return; }
       if (G.SHOP_AFTER.includes(this.wave)) { this.openShop(); return; }
       this.startWave(this.wave + 1);
     },
@@ -105,7 +108,10 @@
     pickPerch() {
       const opts = G.level.plats.filter((p) => !p.isFloor && !p.isQuake && p.w > 40);
       const p = opts[(Math.random() * opts.length) | 0];
-      return { p, x: p.x + 14 + Math.random() * (p.w - 28) };
+      let x = p.x + 14 + Math.random() * (p.w - 28);
+      // the strip above the Quake Stone can't be bonked once the stone is spent: never perch there
+      if (p === G.level.center && x > 222 && x < 258) x = x < 240 ? 222 : 258;
+      return { p, x };
     },
     recycle(e) {
       // into the floor burrow, out the top burrow on the same side, angrier
@@ -154,7 +160,7 @@
         if (e.canBonk(plat, x, r) && e.bonk(this, player)) {
           hit = true;
           this.burst(e.cx, e.y, 5, ['#ffd166', '#fff']);
-          player.score += 10;
+          this.addScore(player, 10);
           emit('bonk', { player, enemy: e, x });
         }
       }
@@ -225,7 +231,7 @@
       k.dead = true;
       emit('collect', { player, pickup: k });
       if (k.kind === 'coin') {
-        this.coins++; player.score += 100; sfx().coin();
+        this.coins++; this.addScore(player, 100); sfx().coin();
         this.burst(k.cx, k.y + 4, 4, ['#ffd34a', '#fff6c0']);
         if (this.def.bonus) { this.bonusGot++; this.pop(k.cx, k.y - 4, '+1', '#ffd34a'); }
         return;
@@ -271,10 +277,14 @@
       emit('gameOver', {});
     },
     saveHi() { if (this.teamScore > this.hiscore) { this.hiscore = this.teamScore; G.store.set('thunk_hi', this.hiscore); } },
-    award(p, pts, x, y, tag) {
+    // every score change goes through here so no 50k extra-life threshold is ever skipped
+    addScore(p, pts) {
       const before = Math.floor(p.score / 50000);
       p.score += pts;
       if (Math.floor(p.score / 50000) > before) { this.lives++; sfx().oneUp(); this.pop(p.cx, p.y - 20, '1UP!', '#7dffb0'); emit('oneUp', { player: p }); }
+    },
+    award(p, pts, x, y, tag) {
+      this.addScore(p, pts);
       this.pop(x, y, tag ? `${pts} ${tag}` : `${pts}`, tag ? '#ffd166' : '#fff');
       emit('score', { player: p, pts, x, y, tag });
     },
@@ -285,7 +295,7 @@
 
     // ------------------------------------------------------------ shop
     openShop() {
-      this.state = 'shop'; this.shopIdx = 0; this.shopMsg = '';
+      this.state = 'shop'; this.shopIdx = 0; this.shopMsg = ''; this.shopT = 0; this.musicBoost = 0;
       G.Audio.music('shop');
     },
     shopItems() {
@@ -300,11 +310,14 @@
         { name: 'CONTINUE', desc: 'Onward into the Hollow', cost: 0, ok: true, done: true },
       ];
     },
-    updateShop(m) {
+    updateShop(m, dt) {
+      // brief input grace: jump presses carried over from the wave must not buy anything
+      this.shopT += dt;
+      if (this.shopT < 0.4) return;
       const items = this.shopItems();
       if (m.up) { this.shopIdx = (this.shopIdx + items.length - 1) % items.length; sfx().select(); }
       if (m.down) { this.shopIdx = (this.shopIdx + 1) % items.length; sfx().select(); }
-      if (m.back) { this.startWave(this.wave + 1); return; }
+      if (G.Input.key('Backspace')) { this.startWave(this.wave + 1); return; }
       if (m.confirm) {
         const it = items[this.shopIdx];
         if (it.done) { this.startWave(this.wave + 1); return; }
@@ -349,7 +362,7 @@
           this.clearT -= dt;
           if (this.clearT <= 0) this.nextAfterClear();
           break;
-        case 'shop': this.updateShop(m); break;
+        case 'shop': this.updateShop(m, dt); break;
         case 'gameover':
           this.goT += dt;
           if (this.goT > 1.2 && m.confirm) this.toTitle();
@@ -358,7 +371,7 @@
           this.victoryT += dt;
           this.updateParticles(dt);
           if (this.victoryT > 2 && m.confirm) {
-            this.loop++; this.saveHi();
+            this.loop++; this.saveHi(); G.FX.clear(); G.UI.clear();
             this.players.forEach((p) => { if (p.out && this.lives > 0) { p.out = false; this.lives--; } });
             this.startWave(0);
           }
@@ -366,7 +379,7 @@
       }
       G.Input.endFrame();
     },
-    toTitle() { this.state = 'title'; this.menuIdx = 0; this.paused = false; G.Audio.music('title'); },
+    toTitle() { this.state = 'title'; this.menuIdx = 0; this.paused = false; this.musicBoost = 0; G.FX.clear(); G.UI.clear(); G.Audio.music('title'); },
     updateTitle(m) {
       const n = 4;
       if (m.up) { this.menuIdx = (this.menuIdx + n - 1) % n; sfx().select(); }
@@ -401,7 +414,8 @@
       if (this.boss) {
         this.boss.update(dt, this);
         if (this.boss.dead) {
-          this.award(this.players.find((p) => p.alive) || this.players[0], 20000, this.boss.cx, this.boss.y, 'KING SLAIN');
+          const killer = this.boss.killer && !this.boss.killer.out ? this.boss.killer : this.players.find((p) => p.alive) || this.players[0];
+          this.award(killer, 20000, this.boss.cx, this.boss.y, 'KING SLAIN');
           emit('bossDead', { boss: this.boss });
           this.boss = null; this.bossSlain = true;
           this.endWave();
@@ -444,7 +458,7 @@
         emit('frenzy', { enemy: live[0] });
       }
       // anti-stall wisps
-      const stall = this.def.boss ? (this.boss && this.boss.phase >= 3 ? 10 : 1e9) : 30;
+      const stall = this.def.boss ? (this.boss && this.boss.phase >= 3 ? 10 : 45) : 30;
       if (this.state === 'play' && !this.def.bonus && this.waveT > stall && (this.wispT -= dt) <= 0) {
         this.wispT = this.def.boss ? 9 : 15;
         const w = new G.Wisp(Math.random() < 0.5 ? 0 : 1, 40 + Math.random() * 150, this);

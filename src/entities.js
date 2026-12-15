@@ -128,7 +128,7 @@
           break;
         }
         case 'swoop':
-          if (this.moveToward(this.target.x, this.target.y, this.speed() * 1.1, dt) || this.t > 1.4) this.setState('return');
+          if (this.moveToward(this.target.x, this.target.y, this.speed() * 1.1, dt) || this.t > 1.4) { this.perch = game.pickPerch(); this.setState('return'); }
           break;
       }
     }
@@ -148,7 +148,7 @@
       if (this.type === 'sting') {
         if (this.onGround) {
           this.vx = 0; this.hopT += dt;
-          if (this.hopT > 0.38) { this.hopT = 0; this.vy = -250; this.vx = this.dir * sp; this.onGround = false; }
+          if (this.hopT > 0.38) { this.hopT = 0; this.vy = -235; this.vx = this.dir * sp; this.onGround = false; }
         }
         G.Phys.step(this, dt, { grav: 620, maxFall: 160 });
       } else {
@@ -176,6 +176,7 @@
     }
 
     canBonk(plat, x, r) {
+      if (this.dead) return false;
       if (this.state === 'perch') return this.perch.p === plat && Math.abs(G.dxWrap(this.cx, x)) < r + this.w / 2;
       if (!BONKABLE.has(this.state)) return false;
       return this.onGround && this.plat === plat && Math.abs(G.dxWrap(this.cx, x)) < r + this.w / 2;
@@ -223,7 +224,7 @@
     }
     get cx() { return this.x + this.w / 2; }
     get phase() { return this.maxHp - this.hp + 1; }
-    get harmful() { return this.state !== 'dazed' && this.state !== 'dying'; }
+    get harmful() { return this.state !== 'dazed' && this.state !== 'dying' && this.invuln <= 0; }
     setState(s) { this.state = s; this.t = 0; }
     update(dt, game) {
       this.t += dt; this.anim += dt;
@@ -311,6 +312,7 @@
     }
     hurt(game, player) {
       this.hp--;
+      this.killer = player;
       game.award(player, 5000, this.cx, this.y);
       sfx().bossHit(); sfx().roar();
       game.shake = 0.6; game.hitstop = 0.18;
