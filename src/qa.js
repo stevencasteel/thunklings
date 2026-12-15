@@ -98,6 +98,14 @@
     g.enemies.push(e);
     return e;
   }
+  // scenario score seeding that keeps the game's live hi-score bookkeeping consistent
+  function seedScore(p, n) {
+    const g = G().Game;
+    p.score = n;
+    const team = g.teamScore;
+    if (team > g.hiscore) g.hiscore = team;
+    if (team > g.prevHi) g.newBest = true;
+  }
   function placePlayer(p, x, y) { p.x = x - p.w / 2; p.y = y - p.h; p.vx = 0; p.vy = 0; p.onGround = true; p.invuln = 0; }
   const ledgeY = { top: 96, mid: 146, low: 196, floor: 246 };
 
@@ -116,13 +124,13 @@
       run() { begin(0, 1); stepUntil(() => G().Game.enemies.length > 0, 4); step(0.3); },
     },
     '03_combat_chain': {
-      note: '2-player co-op, late wave 10. P1 has just kicked a flipped critter into another (chain combo x2, impact frame); at the same instant P2 head-bumps the low-left ledge right under a critter; mixed enemy roster on all tiers.',
+      note: '2-player co-op, late wave 10. P1 has just kicked a flipped critter into another (chain combo x2, impact frame); at the same instant P2 head-bumps the low-left ledge right under a critter. Also in frame: a flipped quill on the right mid ledge about to wake up, and a Dangler perched under the top-right ledge, primed to dive.',
       run() {
         const setup = () => {
           const g = begin(9, 2); god(true);
           g.spawnQ = []; g.bannerT = 0; g.waveT = 20; g.coins = 23;
           const [p1, p2] = g.players;
-          p1.score = 41210; p2.score = 39550;
+          seedScore(p1, 41210); seedScore(p2, 39550);
           const a = put('grub', 150, ledgeY.floor, { dir: 1 });
           put('quill', 196, ledgeY.floor, { dir: -1, angry: true });
           const c = put('blob', 236, ledgeY.floor, { dir: -1 });
@@ -137,8 +145,11 @@
           bat.state = 'perch'; bat.cool = 99;
           const low = G().level.plats.find((p) => p.y === ledgeY.low && p.x > 200);
           for (let x = 330; x < 390; x += 8) low.freeze(x);
+          const waker = put('quill', 448, ledgeY.mid, { dir: -1 });
           step(0.05);
-          a.daze(); c.daze(); step(0.45);
+          a.daze(); c.daze(); waker.daze(); step(0.45);
+          waker.dazeT = 0.75; // about to wake: its warning should be on screen
+          bat.cool = 0.3;     // primed: will dive as soon as a player passes below
           placePlayer(p1, 128, ledgeY.floor); p1.facing = 1;
           placePlayer(p2, 40, ledgeY.floor); p2.facing = 1;
           return { g, p1, p2, a, target };
@@ -158,7 +169,7 @@
       run() {
         const g = begin(5, 1); god(true);
         g.spawnQ = []; g.bannerT = 0; g.waveT = 20; g.coins = 11;
-        g.players[0].score = 61280;
+        seedScore(g.players[0], 61280);
         put('grub', 80, ledgeY.top, { dir: 1 }); put('rime', 360, ledgeY.top, { dir: -1 });
         put('quill', 30, ledgeY.mid, { dir: 1 }); put('sting', 250, ledgeY.mid, { dir: -1 });
         put('grub', 120, ledgeY.low, { dir: 1, tier: 1 }); put('quill', 380, ledgeY.low, { dir: -1, tier: 2 });
@@ -175,18 +186,22 @@
     '05_shop': {
       note: "Between-wave shop, reached through the real flow (bonus round ends -> clear -> shop), 19 glimmers to spend, cursor on SWIFT FEET.",
       run() {
-        const g = begin(2, 1); g.players[0].score = 22400; g.quake = 1;
+        const g = begin(2, 1); seedScore(g.players[0], 22400); g.quake = 1;
         step(0.5); g.bonusT = 0;
         stepUntil(() => g.state === 'shop', 5);
         g.coins = 19; g.shopIdx = 3; step(0.6);
       },
     },
     '06_boss_leap': {
-      note: 'Final wave: GORGEMAW mid-leap from its centre ledge down onto the floor (after its wind-up; the landing stomp stuns grounded players), minions roaming.',
+      note: 'Final wave, boss in PHASE II (one hit already taken): GORGEMAW mid-leap from its centre ledge down onto the floor (after its wind-up; the landing stomp stuns grounded players), minions roaming.',
       run() {
         const g = begin(11, 1); god(true);
-        g.players[0].score = 172900; g.coins = 8;
+        seedScore(g.players[0], 172900); g.coins = 8;
         stepUntil(() => g.boss && g.boss.state === 'walk', 8);
+        g.boss.hp = g.boss.maxHp - 1; // phase II
+        G().emit('bossPhase', { boss: g.boss, phase: g.boss.phase });
+        step(3.0); // let the phase-change banner play out
+        if (g.boss.state !== 'walk') stepUntil(() => g.boss.state === 'walk' && g.boss.onGround && g.boss.plat === G().level.center, 6);
         put('grub', 90, ledgeY.low, { dir: 1 }); put('quill', 400, ledgeY.low, { dir: -1 });
         put('grub', 60, ledgeY.top, { dir: 1, tier: 1 });
         step(0.3);
@@ -200,7 +215,7 @@
       note: 'GORGEMAW cracked and flipped belly-up on the floor (its vulnerable window, crack meter full); P1 is running in toward its belly a moment before the hit.',
       run() {
         const g = begin(11, 1); god(true);
-        g.players[0].score = 181400; g.coins = 6;
+        seedScore(g.players[0], 181400); g.coins = 6;
         stepUntil(() => g.boss && g.boss.state === 'walk', 8);
         placePlayer(g.players[0], 420, ledgeY.floor);
         const b = g.boss;
@@ -220,7 +235,7 @@
       note: 'Killing blow landed: GORGEMAW in its death throes (dying state, ~0.6 s after the final hit).',
       run() {
         const g = begin(11, 1); god(true);
-        g.players[0].score = 201900;
+        seedScore(g.players[0], 201900);
         stepUntil(() => g.boss && g.boss.state === 'walk', 8);
         placePlayer(g.players[0], 400, ledgeY.floor);
         const b = g.boss; b.hp = 1;
@@ -235,7 +250,7 @@
       note: 'Realm cleared screen after the boss dies. Score and run stats are seeded by the scenario to represent a full 12-wave run (the scenario itself starts at wave 12).',
       run() {
         const g = begin(11, 1); god(true);
-        g.players[0].score = 226900;
+        seedScore(g.players[0], 226900);
         if (g.stats) Object.assign(g.stats, { kicks: 118, bestCombo: 8, kills: 141, glimmers: 63, gems: 9, bonks: 212, wavesCleared: 11, quakes: 5, time: 912 });
         stepUntil(() => g.boss && g.boss.state === 'walk', 8);
         const b = g.boss; b.hp = 1; b.crackHit(99, g);
@@ -248,7 +263,7 @@
     '10_game_over': {
       note: 'Game over screen after the last life is lost on wave 7. Score and run stats are seeded by the scenario to represent the waves played before it.',
       run() {
-        const g = begin(6, 1); g.lives = 0; g.players[0].score = 88150;
+        const g = begin(6, 1); g.lives = 0; seedScore(g.players[0], 88150);
         if (g.stats) Object.assign(g.stats, { kicks: 52, bestCombo: 4, kills: 61, glimmers: 27, gems: 3, bonks: 96, wavesCleared: 6, quakes: 2, time: 431 });
         step(1.0);
         g.hurt(g.players[0]);
