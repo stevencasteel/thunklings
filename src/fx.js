@@ -1,16 +1,20 @@
 // World-space visual effects: particles (glow dots, streak sparks, 4-point stars, chunky outlined
-// shards, soft dust, confetti), shockwave rings, impact flashes (spiky stars, halos, light rays,
-// pillars, crescents), colour smear trails on kicked critters, speed lines on the leaping boss,
-// running / landing dust, the falling-stalactite trickles and shatters, phase-change ceiling fall and
-// "breathing", ambient motes and boss-arena embers, the screen flash + vignette and the camera
-// (directional, decaying shake plus a sprung kick-back).
+// shards, big faceted crystal chunks, soft dust, confetti), shockwave rings, impact flashes (painted
+// kick stars with chain pips, spiky stars, halos, light rays, pillars, crescents), colour smear
+// trails on kicked critters, speed lines on the leaping boss, the boss wind-up (dust vortex, glowing
+// ledge cracks, rising embers), running / landing dust, the falling-stalactite trickles and shatters,
+// phase-change ceiling fall and "breathing", ambient motes and boss-arena embers, the victory
+// celebration (confetti, curling ribbons, spinning coins, gems, sparkle bursts), the screen flash,
+// knockout tint + vignette and the camera (directional, decaying shake plus a sprung kick-back).
 // Game logic calls the spawn helpers (burst/dust/debris/puff) and emits events (see G.emit calls in
 // game.js / entities.js); most effects here are driven by subscribing to those events.
-// Layers (render.js): drawUnder (behind actors: shockwaves, kick smears, knockout backlight) ->
-// drawPuffs -> drawParticles -> drawOver -> drawKickFX (kick stars, right under the kicked
-// critters) -> drawPost (screen space).
+// Layers (render.js): drawUnder (behind actors: wind-up cracks, kick smears, the earlier chain
+// links' fading stars, shockwaves, knockout backlight) -> drawPuffs -> drawParticles -> drawOver ->
+// drawKickFX (the newest kick star and its ring, right under the kicked critters) -> drawPost
+// (screen space). ui.js calls drawCelebration on the results screen, behind its tablet.
 // Cost model (headless software raster): stroked rings are nearly free, image blits cost by
-// destination area, so glows and flash cores stay small and the big shapes are thin strokes or rays.
+// destination area and rotated blits ~3x more, so glows stay small, big shapes are thin strokes or
+// rays, big sprites are pre-rendered at boot and spinning chunks use pre-rotated frames.
 // Every list is capped. FX uses its own RNG so it never disturbs the gameplay random stream.
 (function () {
   const G = window.G;
@@ -266,6 +270,9 @@
       this.motes = Array.from({ length: 34 }, () => ({
         x: rnd() * W, y: rnd() * H, s: rr(0.25, 1), ph: rnd() * TAU, r: rr(0.8, 2), c: rnd() < 0.5 ? 0 : rnd() < 0.7 ? 1 : 2,
       }));
+      // pre-render the big sprites at boot so the first chain link or knockout never hitches
+      for (let lv = 1; lv < LINK_COL.length; lv++) impactSpr(LINK_COL[lv], lv & 1);
+      for (const col of CHUNK_COL) for (let v = 0; v < 3; v++) for (let ai = 0; ai < CHUNK_ROT; ai++) chunkSpr(col, v, ai);
     },
     clear() {
       this.particles = []; this.puffs = []; this.rings = []; this.flashes = []; this.waves = []; this.embers = [];
@@ -888,9 +895,9 @@
     return p;
   }
   // celebration pieces: x mostly where the results tablet leaves the screen open (ui.js may
-  // publish its rect as G.UI.victoryRect; otherwise the current layout: tablet on the right)
+  // publish its rect as G.UI.victoryRect; otherwise the current layout: a centred 252 px tablet)
   function sideX() {
-    const r = (G.UI && G.UI.victoryRect) || { x: W - 278, w: 252 };
+    const r = (G.UI && G.UI.victoryRect) || { x: W / 2 - 126, w: 252 };
     const l = Math.max(0, r.x - 10), rt = Math.max(0, W - (r.x + r.w) - 10);
     const u = rnd() * (l + rt);
     return u < l ? 5 + u : r.x + r.w + 5 + (u - l);
@@ -1158,7 +1165,7 @@
           c.globalCompositeOperation = 'source-over';
           c.globalAlpha = a;
           c.drawImage(impactSpr(f.col, f.v), f.x - r, f.y - r, r * 2, r * 2);
-          if (f.pips > 1) chainPips(c, f.x, f.y, f.r * 0.88 * sc, f.pips, a);
+          if (f.pips) chainPips(c, f.x, f.y, f.r * 0.88 * sc, f.pips, a);
           c.globalCompositeOperation = 'lighter';
           break;
         }
