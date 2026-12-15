@@ -13,7 +13,11 @@
     if (!AC) return;
     ctx = new AC();
     master = ctx.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ctx.destination);
-    sfxBus = ctx.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(master);
+    // a gentle limiter on the effects bus so stacked impacts (knockout, quake) can't clip
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -9; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = 0.003; lim.release.value = 0.18;
+    lim.connect(master);
+    sfxBus = ctx.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(lim);
     musBus = ctx.createGain(); musBus.gain.value = 0.2; musBus.connect(master);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
@@ -46,16 +50,42 @@
   }
   function noise(dur, vol, freq, ftype, f2, delay = 0) { if (ctx) noiseAt(ctx.currentTime + delay, dur, vol, freq, ftype, sfxBus, f2); }
 
+  // a voice that swells IN over `dur` (rising pitch + opening filter), then cuts off: wind-ups
+  function swellAt(t, f, f2, dur, type, vol, cut0 = 250, cut1 = 1800) {
+    const o = ctx.createOscillator(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(cut0, t); lp.frequency.exponentialRampToValueAtTime(cut1, t + dur);
+    g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.92);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur + 0.1);
+    o.connect(lp); lp.connect(g); g.connect(sfxBus);
+    o.start(t); o.stop(t + dur + 0.12);
+  }
+  // a few notes of a tune: [[time, midi, len], ...]
+  function seq(t0, notes, type, vol) { for (const [t, m, len] of notes) toneAt(t0 + t, midi(m), len, type, vol); }
+
   const sfx = {
     jump()   { tone(260, 0.13, 'square', 0.09, 620); },
     bump()   { noise(0.1, 0.35, 900, 'lowpass', 200); tone(120, 0.12, 'triangle', 0.35, 55); },
     bonk()   { tone(520, 0.06, 'square', 0.12, 260); tone(780, 0.08, 'triangle', 0.1, 390, 0.03); },
-    kick(n = 1) { const b = 330 * Math.pow(1.19, Math.min(n - 1, 8)); tone(b, 0.09, 'square', 0.14, b * 2); tone(b * 1.5, 0.12, 'square', 0.1, b * 3, 0.05); },
+    // every chain link rises in pitch and adds a sparkle note on top
+    kick(n = 1) {
+      const k = Math.min(n - 1, 8), b = 330 * Math.pow(1.19, k);
+      noise(0.05, 0.22, 2600, 'bandpass');
+      tone(b, 0.09, 'square', 0.14, b * 2); tone(b * 1.5, 0.12, 'square', 0.1, b * 3, 0.05);
+      if (n >= 2) { const up = [0, 4, 7, 12, 16]; for (let i = 0; i < Math.min(n, 5); i++) tone(midi(76 + Math.min(12, k * 2) + up[i]), 0.12, 'triangle', 0.07, null, 0.06 + i * 0.035); }
+    },
     coin()   { tone(1318, 0.06, 'square', 0.08); tone(1760, 0.14, 'square', 0.08, null, 0.06); },
     gem()    { [0, 4, 7, 12].forEach((s, i) => tone(midi(76 + s), 0.12, 'triangle', 0.15, null, i * 0.05)); },
     hurt()   { tone(440, 0.4, 'sawtooth', 0.16, 70); noise(0.3, 0.2, 2000, 'lowpass', 200); },
     shield() { tone(900, 0.2, 'sine', 0.2, 300); noise(0.15, 0.15, 3000, 'highpass'); },
-    quake()  { noise(0.8, 0.6, 300, 'lowpass', 40); tone(70, 0.7, 'sawtooth', 0.3, 30); },
+    quake()  {
+      noise(0.05, 0.45, 5000, 'highpass');                 // crack
+      tone(150, 0.55, 'sine', 0.55, 32);                   // sub thump
+      tone(72, 0.8, 'sawtooth', 0.24, 28);                 // body
+      noise(0.9, 0.5, 420, 'lowpass', 40);                 // rumble
+      noise(0.45, 0.16, 1500, 'bandpass', 300, 0.12);      // stones settling
+    },
     stomp()  { noise(0.45, 0.5, 400, 'lowpass', 50); tone(60, 0.4, 'square', 0.25, 30); },
     wake()   { tone(200, 0.15, 'square', 0.08, 400); },
     angry()  { tone(300, 0.08, 'sawtooth', 0.12, 500); tone(300, 0.08, 'sawtooth', 0.12, 500, 0.09); },
@@ -72,7 +102,49 @@
     clear()  { [0, 4, 7, 12, 7, 12, 16].forEach((s, i) => tone(midi(67 + s), 0.14, 'square', 0.1, null, i * 0.09)); },
     roar()   { tone(90, 0.9, 'sawtooth', 0.3, 45); noise(0.9, 0.35, 700, 'bandpass', 150); },
     bossHit(){ tone(200, 0.5, 'square', 0.25, 40); noise(0.4, 0.4, 1200, 'lowpass', 100); },
-    bossDie(){ for (let i = 0; i < 8; i++) { noise(0.4, 0.3, 800 - i * 60, 'lowpass', 60, i * 0.18); tone(120 - i * 8, 0.3, 'sawtooth', 0.15, 40, i * 0.18); } },
+    bossDie(){ for (let i = 0; i < 8; i++) { noise(0.4, 0.22, 800 - i * 60, 'lowpass', 60, 0.3 + i * 0.18); tone(120 - i * 8, 0.3, 'sawtooth', 0.1, 40, 0.3 + i * 0.18); } },
+    // rising growl while the boss crouches for a leap; ends right as it jumps
+    growl(dur = 0.45) {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      swellAt(t, 46, 98, dur, 'sawtooth', 0.18);
+      swellAt(t, 47.5, 104, dur, 'sawtooth', 0.12);
+      swellAt(t, 92, 190, dur, 'square', 0.05, 200, 900);
+      noiseAt(t + dur * 0.55, dur * 0.5, 0.12, 300, 'lowpass', sfxBus, 900);
+    },
+    leap()   { noise(0.35, 0.3, 300, 'bandpass', 1600); tone(150, 0.22, 'square', 0.1, 280); },
+    enrage() { tone(110, 0.55, 'sawtooth', 0.16, 230, 0.35); tone(165, 0.55, 'sawtooth', 0.1, 345, 0.38); noise(0.45, 0.16, 400, 'bandpass', 1800, 0.35); },
+    // the killing blow: a huge thump, then a two-hit brass stab that resolves to major
+    knockout() {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      noiseAt(t, 0.07, 0.6, 5000, 'highpass');
+      toneAt(t, 130, 1.1, 'sine', 0.6, 28);
+      noiseAt(t, 0.9, 0.4, 1800, 'lowpass', sfxBus, 60);
+      for (const m of [45, 52, 57, 60, 64]) toneAt(t + 0.1, midi(m), 0.3, 'sawtooth', 0.05);
+      for (const m of [45, 52, 57, 61, 64, 69]) toneAt(t + 0.42, midi(m), 1.3, 'sawtooth', 0.05);
+      toneAt(t + 0.42, midi(33), 1.3, 'triangle', 0.3);
+      toneAt(t + 0.42, midi(81), 1.5, 'triangle', 0.09);
+      noiseAt(t + 0.42, 1.2, 0.1, 7000, 'highpass');
+    },
+    // death-throe ruptures, getting lower and louder as k goes 0 -> 1
+    bossPop(k = 0) { noise(0.2, 0.22 + 0.16 * k, 1500 - 700 * k, 'lowpass', 120); tone(170 - 70 * k, 0.16, 'square', 0.08, 50); },
+    explode() {
+      noise(0.08, 0.55, 6000, 'highpass');
+      tone(95, 1.4, 'sine', 0.6, 24); tone(55, 1.2, 'sawtooth', 0.18, 24);
+      noise(1.6, 0.5, 1300, 'lowpass', 50);
+      for (const d of [0.18, 0.36, 0.55]) noise(0.3, 0.2, 900, 'lowpass', 100, d);
+    },
+    // victory: a three-voice fanfare with drums and a cymbal, far bigger than the wave-clear jingle
+    fanfare(delay = 0) {
+      if (!ctx) return;
+      const t = ctx.currentTime + delay;
+      seq(t, [[0, 72, 0.12], [0.12, 76, 0.12], [0.24, 79, 0.12], [0.36, 84, 0.5], [0.86, 81, 0.15], [0.99, 83, 0.15], [1.12, 84, 0.32], [1.46, 79, 0.15], [1.6, 84, 0.15], [1.74, 88, 1.3]], 'square', 0.1);
+      seq(t, [[0.36, 76, 0.5], [0.86, 77, 0.15], [0.99, 79, 0.15], [1.12, 79, 0.32], [1.46, 76, 0.15], [1.6, 79, 0.15], [1.74, 84, 1.3]], 'triangle', 0.12);
+      seq(t, [[0, 48, 0.34], [0.36, 48, 0.48], [0.86, 53, 0.25], [1.12, 55, 0.32], [1.46, 55, 0.27], [1.74, 48, 1.4], [1.74, 36, 1.4]], 'triangle', 0.22);
+      for (const d of [0.36, 1.12, 1.74]) { noiseAt(t + d, 0.14, 0.3, 600, 'lowpass'); toneAt(t + d, 110, 0.14, 'sine', 0.3, 45); }
+      noiseAt(t + 1.74, 1.4, 0.13, 6500, 'highpass');
+    },
     gameOver() { [12, 7, 3, 0].forEach((s, i) => tone(midi(60 + s), 0.3, 'triangle', 0.18, null, i * 0.25)); },
     pause()  { tone(880, 0.06, 'square', 0.07); tone(660, 0.06, 'square', 0.07, null, 0.06); },
   };
@@ -84,6 +156,7 @@
     bonus:  { tempo: 140, roots: [48, 53, 55, 48], qual: [1, 1, 1, 1], arp: 'square', bass: 'square', hat: true },
     boss:   { tempo: 146, roots: [45, 46, 45, 44], qual: [0, 0, 0, 2], arp: 'sawtooth', bass: 'sawtooth', hat: true },
     shop:   { tempo: 104, roots: [48, 45, 41, 43], qual: [1, 0, 1, 1], arp: 'triangle', bass: 'triangle', hat: false },
+    victory: { tempo: 112, roots: [48, 53, 55, 48], qual: [1, 1, 1, 1], arp: 'triangle', bass: 'triangle', hat: true },
   };
   const CHORD = [[0, 3, 7, 12], [0, 4, 7, 12], [0, 3, 6, 9]];
   const ARP_PAT = [0, 1, 2, 3, 2, 1, 2, 3];

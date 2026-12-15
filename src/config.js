@@ -63,7 +63,27 @@
   ];
   G.SHOP_AFTER = [2, 7, 10];
 
-  G.BOSS = { w: 60, h: 40, speed: 34, name: 'GORGEMAW', tip: 'Bonk its ledge 3x, kick minions into it, or Quake it. Then touch its belly!' };
+  G.BOSS = {
+    w: 60, h: 40, speed: 34, name: 'GORGEMAW', tip: 'Bonk its ledge 3x, kick minions into it, or Quake it. Then touch its belly!',
+    // every leap is preceded by a stationary wind-up (state 'windup'), a little shorter each phase
+    windup: 0.45, windupStep: 0.04, windupMin: 0.3,
+    // per phase (index = phase - 1): act-timer multiplier, chance a floor leap is aimed at a
+    // player, chance it charges after landing on the floor
+    pace: [1, 0.75, 0.55, 0.45],
+    aim: [0, 0.45, 0.75, 0.85],
+    charge: [0, 0.45, 0.7, 0.8],
+  };
+
+  // wave pacing: first critter of a wave arrives while the wave banner is still up
+  G.SPAWN = { first: 1.3, gap: 1.8 };
+
+  // hit-stop (freeze-frame) and shake, scaled by how much the impact matters
+  G.FEEL = {
+    kickStop: 0.05, kickStopStep: 0.02, kickStopMax: 0.13,
+    kickShake: 0.08, kickShakeStep: 0.04, kickShakeMax: 0.3,
+    quakeStop: 0.1, quakeShake: 0.55, quakeFlash: 0.18,
+    koStop: 0.35, koShake: 0.7, koFlash: 0.18,
+  };
 
   G.GEMS = ['shield', 'swift', 'mega', 'quake'];
 })();

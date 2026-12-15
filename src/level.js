@@ -47,13 +47,14 @@
     tileAt(x) { const i = Math.floor((x - this.x) / 8); return i >= 0 && i < this.tiles ? i : -1; }
     isIce(x) { const i = this.tileAt(x); return i >= 0 && this.ice[i] > 0; }
     freeze(x) { for (const dx of [-4, 4]) { const i = this.tileAt(x + dx); if (i >= 0) this.ice[i] = 20; } }
-    bump(x) { this.bumps.push({ x, t: 0 }); }
+    // amp scales the height of the bump wave (1 = a normal head bonk; the Quake hits harder)
+    bump(x, amp = 1) { this.bumps.push({ x, t: 0, amp }); }
     offsetAt(tx) {
-      if (this.isQuake) { let o = 0; for (const b of this.bumps) o = Math.min(o, -Math.sin(Math.PI * Math.min(1, b.t / 0.2)) * 5); return o; }
+      if (this.isQuake) { let o = 0; for (const b of this.bumps) o = Math.min(o, -Math.sin(Math.PI * Math.min(1, b.t / 0.2)) * 5 * b.amp); return o; }
       let o = 0;
       for (const b of this.bumps) {
         const d = Math.abs(G.dxWrap(tx, b.x));
-        if (d < 22) o = Math.min(o, -Math.sin(Math.PI * Math.min(1, b.t / 0.22)) * 6 * (1 - d / 22));
+        if (d < 22) o = Math.min(o, -Math.sin(Math.PI * Math.min(1, b.t / 0.22)) * 6 * b.amp * (1 - d / 22));
       }
       return o;
     }

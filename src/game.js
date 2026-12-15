@@ -7,6 +7,8 @@
   const A = G.Art;
   const sfx = () => G.Audio.sfx;
   const emit = (n, d) => G.emit(n, d);
+  // per-run stats for the end screens (kept across loops, reset by newRun)
+  const freshStats = () => ({ kicks: 0, bestCombo: 0, kills: 0, glimmers: 0, gems: 0, bonks: 0, wavesCleared: 0, quakes: 0, time: 0 });
 
   G.Game = {
     state: 'title', t: 0, menuIdx: 0, diffKey: G.DIFF[G.store.get('thunk_diff')] ? G.store.get('thunk_diff') : 'normal',
@@ -14,7 +16,8 @@
     lives: 4, coins: 0, quake: 3, upgrades: { swift: 0, boots: 0, heavy: 0 }, seen: {}, wave: 0, loop: 0,
     waveT: 0, spawnQ: [], spawnT: 0, spawnSide: 0, hitstop: 0, shake: 0, flashT: 0, bannerT: 0,
     cards: [], toastT: 0, toast: '', paused: false, musicBoost: 0,
-    hiscore: +G.store.get('thunk_hi', 0) || 0,
+    hiscore: +G.store.get('thunk_hi', 0) || 0, prevHi: 0, newBest: false,
+    stats: freshStats(), reachedWave: 0, reachedTitle: '',
     get diff() { return G.DIFF[this.diffKey]; },
     get teamScore() { return this.players.reduce((s, p) => s + p.score, 0); },
 
@@ -34,6 +37,10 @@
       this.lives = this.diff.lives;
       this.coins = 0; this.quake = 3; this.upgrades = { swift: 0, boots: 0, heavy: 0 };
       this.seen = {}; this.loop = 0; this.shieldNext = false; this.bought = {};
+      this.stats = freshStats();
+      this.prevHi = this.hiscore; this.newBest = false;
+      this.reachedWave = 0; this.reachedTitle = '';
+      this.hitstop = 0; this.shake = 0; this.flashT = 0; this.paused = false;
       G.level.quake.hidden = false;
       this.startWave(0);
     },
@@ -43,7 +50,8 @@
       this.def = def;
       this.enemies = []; this.wisps = []; this.pickups = []; this.boss = null;
       this.spawnQ = def.spawn ? def.spawn.slice() : [];
-      this.spawnT = 2.2; this.spawnSide = 0; this.waveT = 0; this.wispT = 0;
+      this.spawnT = G.SPAWN.first; this.spawnSide = 0; this.waveT = 0; this.wispT = 0;
+      this.bossSlain = false; this.hitstop = 0;
       this.flawless = true; this.bannerT = 2.6; this.musicBoost = this.loop * 6;
       G.Level.clearIce();
       G.level.quake.hidden = this.quake <= 0;
@@ -74,16 +82,19 @@
     },
     endWave() {
       this.state = 'clear'; this.clearT = 2.6;
+      this.stats.wavesCleared++;
       for (const w of this.wisps) { w.dead = true; this.burst(w.cx, w.y, 6, ['#ffb347']); }
+      // bonus round over: any glimmers still floating fade away (none left behind the shop)
+      if (this.def.bonus) for (const k of this.pickups) if (k.float && !k.dead) { k.dead = true; this.burst(k.cx, k.y + 4, 3, ['#ffd34a', '#fff6c0']); }
       for (const e of this.enemies) if (e.state !== 'kicked') { e.state = 'kicked'; e.vx = (Math.random() - 0.5) * 200; e.vy = -260; }
       if (this.flawless && !this.def.bonus) {
         this.players.filter((p) => p.alive).forEach((p) => this.award(p, 1000, p.cx, p.y - 10, 'FLAWLESS'));
       }
-      sfx().clear();
+      if (this.def.boss) sfx().fanfare(0.55); else sfx().clear();
       emit('waveClear', { wave: this.wave, def: this.def, flawless: this.flawless });
     },
     nextAfterClear() {
-      if (this.def.boss) { this.state = 'victory'; this.victoryT = 0; this.musicBoost = 0; G.Audio.music('title'); emit('victory', { loop: this.loop }); return; }
+      if (this.def.boss) { this.state = 'victory'; this.victoryT = 0; this.musicBoost = 0; this.saveHi(); G.Audio.music(null); emit('victory', { loop: this.loop }); return; }
       if (G.SHOP_AFTER.includes(this.wave)) { this.openShop(); return; }
       this.startWave(this.wave + 1);
     },
@@ -100,9 +111,11 @@
         e.dir = right ? -1 : 1;
         e.x = right ? W - e.w - 2 : 2;
         e.y = G.TOP_TIER_Y - e.h;
+        this.dust(right ? W - 18 : 18, G.TOP_TIER_Y, 7, '#8a6a4f');
+        sfx().burrow();
       }
       this.enemies.push(e);
-      this.spawnT = 1.8 / (1 + this.loop * 0.2);
+      this.spawnT = G.SPAWN.gap / (1 + this.loop * 0.2);
       emit('spawn', { enemy: e });
     },
     pickPerch() {
@@ -146,7 +159,7 @@
 
     // ------------------------------------------------------------ combat rules
     headHit(player, plat, x) {
-      if (plat.isQuake) { plat.bump(x); this.useQuake(player); return; }
+      if (plat.isQuake) { if (this.quake > 0) plat.bump(x, 1.5); this.useQuake(player); return; }
       if (!plat.bumpable) return;
       plat.bump(x);
       sfx().bump();
@@ -158,7 +171,7 @@
       let hit = false;
       for (const e of this.enemies) {
         if (e.canBonk(plat, x, r) && e.bonk(this, player)) {
-          hit = true;
+          hit = true; this.stats.bonks++;
           this.burst(e.cx, e.y, 5, ['#ffd166', '#fff']);
           this.addScore(player, 10);
           emit('bonk', { player, enemy: e, x });
@@ -180,17 +193,19 @@
     },
     useQuake(player) {
       if (this.quake <= 0) return;
-      this.quake--;
-      this.shake = 0.5; this.flashT = 0.15; this.hitstop = 0.06;
+      this.quake--; this.stats.quakes++;
+      const F = G.FEEL;
+      this.shake = Math.max(this.shake, F.quakeShake); this.flashT = Math.max(this.flashT, F.quakeFlash); this.hitstop = Math.max(this.hitstop, F.quakeStop);
       sfx().quake();
       emit('quake', { player, charges: this.quake });
       for (const e of this.enemies) e.quakeHit(this, player);
       for (const w of this.wisps) this.snuff(w, player);
-      if (this.boss && this.boss.onGround) this.boss.crackHit(99, this);
-      for (const p of G.level.plats) if (!p.isFloor && !p.isQuake) for (let x = p.x + 8; x < p.x + p.w; x += 40) p.bump(x);
+      if (this.boss && this.boss.onGround) this.boss.crackHit(this.diff.crack, this); // instant full crack
+      for (const p of G.level.plats) if (!p.isFloor && !p.isQuake) for (let x = p.x + 8; x < p.x + p.w; x += 40) p.bump(x, 1.4);
       if (this.quake <= 0) { G.level.quake.hidden = true; this.burst(240, 207, 20, ['#625b86', '#ffb347']); }
     },
-    kick(player, e) {
+    // chained: knocked out by another kicked critter rather than by the player's boot
+    kick(player, e, chained = false) {
       e.setState('kicked');
       e.kicker = player;
       const d = Math.sign(G.dxWrap(e.cx, player.cx)) || player.facing;
@@ -198,11 +213,16 @@
       player.combo = player.comboT > 0 ? player.combo + 1 : 1;
       player.comboT = 1.8;
       const mult = Math.min(8, Math.pow(2, player.combo - 1));
+      const st = this.stats;
+      if (!chained) st.kicks++;
+      st.kills++; st.bestCombo = Math.max(st.bestCombo, mult);
+      // bigger links freeze and shake harder
+      const F = G.FEEL, link = Math.min(player.combo, 8) - 1;
+      this.hitstop = Math.max(this.hitstop, Math.min(F.kickStopMax, F.kickStop + F.kickStopStep * link));
+      this.shake = Math.max(this.shake, Math.min(F.kickShakeMax, F.kickShake + F.kickShakeStep * link));
       this.award(player, e.def.score * mult, e.cx, e.y - 4, mult > 1 ? `x${mult}` : null);
       sfx().kick(player.combo);
       emit('kick', { player, enemy: e, dir: d, combo: player.combo, mult });
-      this.hitstop = Math.max(this.hitstop, 0.05);
-      this.shake = Math.max(this.shake, 0.08);
       this.burst(e.cx, e.y + e.h / 2, 8, ['#fff', '#ffd166']);
       this.pickups.push(new G.Pickup('coin', e.cx, e.y, -d * 40, -220));
       if (player.combo >= 3 || Math.random() < 0.08) {
@@ -211,7 +231,7 @@
       }
     },
     shatter(e, player) {
-      e.dead = true;
+      e.dead = true; this.stats.kills++;
       sfx().shatter();
       emit('shatter', { player, enemy: e });
       this.burst(e.cx, e.y + 4, 14, ['#bff0ff', '#fff', '#8fe3ff']);
@@ -231,12 +251,12 @@
       k.dead = true;
       emit('collect', { player, pickup: k });
       if (k.kind === 'coin') {
-        this.coins++; this.addScore(player, 100); sfx().coin();
+        this.coins++; this.stats.glimmers++; this.addScore(player, 100); sfx().coin();
         this.burst(k.cx, k.y + 4, 4, ['#ffd34a', '#fff6c0']);
         if (this.def.bonus) { this.bonusGot++; this.pop(k.cx, k.y - 4, '+1', '#ffd34a'); }
         return;
       }
-      sfx().gem();
+      sfx().gem(); this.stats.gems++;
       const labels = { shield: 'SHIELD!', swift: 'SWIFT!', mega: 'MEGA BONK!', quake: 'QUAKE +1' };
       this.pop(k.cx, k.y - 6, labels[k.kind], A.gemColor[k.kind]);
       if (k.kind === 'shield') player.shield = true;
@@ -250,7 +270,7 @@
       p.dead = true; p.deathT = 0; p.vy = -300;
       this.flawless = false;
       sfx().hurt();
-      this.shake = 0.3; this.hitstop = 0.15;
+      this.shake = Math.max(this.shake, 0.3); this.hitstop = Math.max(this.hitstop, 0.15);
       emit('hurt', { player: p });
     },
     respawn(p) {
@@ -272,15 +292,33 @@
     },
     gameOver() {
       this.state = 'gameover'; this.goT = 0;
+      this.reachedWave = this.wave + 1; this.reachedTitle = this.def ? this.def.title : '';
       this.saveHi();
       G.Audio.music(null); sfx().gameOver();
       emit('gameOver', {});
     },
-    saveHi() { if (this.teamScore > this.hiscore) { this.hiscore = this.teamScore; G.store.set('thunk_hi', this.hiscore); } },
+    saveHi() {
+      if (this.teamScore > this.hiscore) this.hiscore = this.teamScore;
+      if (this.newBest) G.store.set('thunk_hi', this.hiscore);
+    },
+    // called by the boss on the killing blow (the KNOCKOUT freeze-frame)
+    onKnockout() {
+      G.Audio.music(null); // the stinger lands in silence
+      this.musicBoost = 0;
+      this.saveHi();
+      // the arena is safe for the death throes: minions are bowled away, wisps snuffed
+      for (const w of this.wisps) if (!w.dead) { w.dead = true; this.burst(w.cx, w.y, 6, ['#ffb347']); }
+      for (const e of this.enemies) if (e.state !== 'kicked') { e.setState('kicked'); e.vx = (Math.random() - 0.5) * 240; e.vy = -280; }
+    },
+    retry() { sfx().select(); this.newRun(this.nPlayers); },
     // every score change goes through here so no 50k extra-life threshold is ever skipped
     addScore(p, pts) {
       const before = Math.floor(p.score / 50000);
       p.score += pts;
+      // the HUD's HI follows a record-breaking run live; newBest flags it for the end screens
+      const team = this.teamScore;
+      if (team > this.hiscore) this.hiscore = team;
+      if (!this.newBest && team > this.prevHi) this.newBest = true;
       if (Math.floor(p.score / 50000) > before) { this.lives++; sfx().oneUp(); this.pop(p.cx, p.y - 20, '1UP!', '#7dffb0'); emit('oneUp', { player: p }); }
     },
     award(p, pts, x, y, tag) {
@@ -296,6 +334,7 @@
     // ------------------------------------------------------------ shop
     openShop() {
       this.state = 'shop'; this.shopIdx = 0; this.shopMsg = ''; this.shopT = 0; this.musicBoost = 0;
+      this.pickups = []; this.wisps = [];
       G.Audio.music('shop');
     },
     shopItems() {
@@ -336,7 +375,10 @@
       if (G.Input.key('KeyM')) { const mu = G.Audio.toggleMute(); this.toast = mu ? 'SOUND OFF' : 'SOUND ON'; this.toastT = 1.2; }
       this.toastT -= dt;
       this.shake = Math.max(0, this.shake - dt);
-      this.flashT = Math.max(0, this.flashT - dt);
+      // a freeze-frame holds its flash; it fades once the world moves again
+      const live = (this.state === 'play' && !this.paused) || this.state === 'clear';
+      if (!(live && this.hitstop > 0)) this.flashT = Math.max(0, this.flashT - dt);
+      if (live) this.stats.time += dt;
 
       if (this.state !== 'play' || !this.paused) G.FX.ambient(dt, this.t);
 
@@ -364,13 +406,19 @@
           break;
         case 'shop': this.updateShop(m, dt); break;
         case 'gameover':
+          // JUMP retries the same run setup; Esc / Backspace goes back to the title
           this.goT += dt;
-          if (this.goT > 1.2 && m.confirm) this.toTitle();
+          this.updateParticles(dt); // let dust and score pops settle behind the panel
+          if (this.goT > 1.2) {
+            if (m.back) { sfx().select(); this.toTitle(); } else if (m.confirm || m.jump) this.retry();
+          }
           break;
         case 'victory':
           this.victoryT += dt;
+          if (this.victoryT > 1.2) G.Audio.music('victory'); // after the fanfare has rung out
           this.updateParticles(dt);
-          if (this.victoryT > 2 && m.confirm) {
+          if (this.victoryT > 2 && m.back) { sfx().select(); this.saveHi(); this.toTitle(); break; }
+          if (this.victoryT > 2 && (m.confirm || m.jump)) {
             this.loop++; this.saveHi(); G.FX.clear(); G.UI.clear();
             this.players.forEach((p) => { if (p.out && this.lives > 0) { p.out = false; this.lives--; } });
             this.startWave(0);
@@ -379,7 +427,11 @@
       }
       G.Input.endFrame();
     },
-    toTitle() { this.state = 'title'; this.menuIdx = 0; this.paused = false; this.musicBoost = 0; G.FX.clear(); G.UI.clear(); G.Audio.music('title'); },
+    toTitle() {
+      this.state = 'title'; this.menuIdx = 0; this.paused = false; this.musicBoost = 0;
+      this.hitstop = 0; this.shake = 0; this.flashT = 0;
+      G.FX.clear(); G.UI.clear(); G.Audio.music('title');
+    },
     updateTitle(m) {
       const n = 4;
       if (m.up) { this.menuIdx = (this.menuIdx + n - 1) % n; sfx().select(); }
@@ -399,7 +451,7 @@
     },
 
     updateWorld(dt) {
-      if (this.hitstop > 0) { this.hitstop -= dt; return; }
+      if (this.hitstop > 0) { this.hitstop = Math.max(0, this.hitstop - dt); return; }
       this.waveT += dt;
       this.bannerT -= dt;
       G.Level.update(dt);
@@ -418,6 +470,7 @@
           this.award(killer, 20000, this.boss.cx, this.boss.y, 'KING SLAIN');
           emit('bossDead', { boss: this.boss });
           this.boss = null; this.bossSlain = true;
+          this.saveHi();
           this.endWave();
         }
       }
@@ -445,7 +498,7 @@
         if (k.state !== 'kicked' || !k.kicker) continue;
         for (const o of this.enemies) {
           if (o === k || o.dead || o.state === 'kicked' || o.state === 'under') continue;
-          if (G.overlap(k, o)) this.kick(k.kicker, o);
+          if (G.overlap(k, o)) this.kick(k.kicker, o, true);
         }
         if (this.boss && !k.hitBoss && G.overlap(k, this.boss)) { k.hitBoss = true; this.boss.crackHit(1, this); }
       }
@@ -459,7 +512,8 @@
       }
       // anti-stall wisps
       const stall = this.def.boss ? (this.boss && this.boss.phase >= 3 ? 10 : 45) : 30;
-      if (this.state === 'play' && !this.def.bonus && this.waveT > stall && (this.wispT -= dt) <= 0) {
+      const dying = this.boss && this.boss.state === 'dying';
+      if (this.state === 'play' && !this.def.bonus && !dying && this.waveT > stall && (this.wispT -= dt) <= 0) {
         this.wispT = this.def.boss ? 9 : 15;
         const w = new G.Wisp(Math.random() < 0.5 ? 0 : 1, 40 + Math.random() * 150, this);
         this.wisps.push(w);
@@ -477,8 +531,8 @@
           this.bonusT -= dt;
           if (this.bonusGot >= this.bonusTotal) {
             this.players.filter((p) => p.alive).forEach((p) => this.award(p, 3000, p.cx, p.y - 12, 'PERFECT'));
-            this.coins += 5; this.endWave();
-          } else if (this.bonusT <= 0) { this.pickups = []; this.endWave(); }
+            this.coins += 5; this.stats.glimmers += 5; this.endWave();
+          } else if (this.bonusT <= 0) this.endWave();
         } else if (!this.def.boss && !this.spawnQ.length && live.length === 0 && this.waveT > 1) this.endWave();
       }
     },

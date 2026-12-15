@@ -77,7 +77,8 @@
       });
     }
     get cx() { return this.x + this.w / 2; }
-    get harmful() { return HARMFUL.has(this.state); }
+    // a critter still crawling out of its burrow can't hurt anyone for the first moment
+    get harmful() { return HARMFUL.has(this.state) && !(this.state === 'emerge' && this.t < 0.3); }
     speed() {
       const g = G.Game;
       let s = this.def.speed * g.diff.speed * (1 + 0.28 * Math.min(3, this.tier + (this.angry ? 1 : 0))) * (1 + 0.15 * g.loop);
@@ -213,18 +214,27 @@
   }
 
   // ------------------------------------------------------------------ Boss
+  // States: enter -> walk <-> spit | windup -> leap -> walk ... ; crack full -> dazed -> (hurt) ->
+  // windup -> leap (post-hit, invulnerable) ... ; last hit -> dying -> dead.
+  // `leap` ({x0,y0,x1,y1,arc,dur,plat,stomp}) is populated from the start of 'windup' until the
+  // landing, so presentation can telegraph the landing spot; it is null otherwise.
+  const DYING_T = 2.6;
   class Boss {
     constructor(game) {
       const B = G.BOSS;
       Object.assign(this, {
         w: B.w, h: B.h, x: W / 2 - B.w / 2, y: -70, vx: 0, vy: 0, dir: 1, onGround: false, plat: null,
-        state: 'enter', t: 0, hp: game.diff.bossHp, maxHp: game.diff.bossHp, crack: 0, crackT: 0,
+        state: 'enter', t: 0, hp: game.diff.bossHp, maxHp: game.diff.bossHp, crack: 0, crackT: 0, crackNeed: game.diff.crack,
         actT: 3, invuln: 0, flash: 0, wobble: 0, mouth: 0, dazeT: 0, dead: false, leap: null, anim: 0,
+        windupDur: B.windup, charging: false, spat: false, popT: 0, pops: 0, killer: null,
       });
     }
     get cx() { return this.x + this.w / 2; }
-    get phase() { return this.maxHp - this.hp + 1; }
+    get phase() { return Math.max(1, Math.min(this.maxHp, this.maxHp - this.hp + 1)); }
     get harmful() { return this.state !== 'dazed' && this.state !== 'dying' && this.invuln <= 0; }
+    // per-phase tuning lookup (arrays in G.BOSS are indexed by phase - 1)
+    tune(k) { const a = G.BOSS[k]; return a[Math.min(a.length - 1, this.phase - 1)]; }
+    pace(game) { return this.tune('pace') / (1 + 0.1 * game.loop); }
     setState(s) { this.state = s; this.t = 0; }
     update(dt, game) {
       this.t += dt; this.anim += dt;
@@ -232,7 +242,8 @@
       this.flash = Math.max(0, this.flash - dt);
       this.wobble = Math.max(0, this.wobble - dt);
       this.mouth = Math.max(0, this.mouth - dt);
-      this.crackT -= dt; if (this.crackT <= 0) this.crack = 0;
+      // the crack meter holds while it is flipped; otherwise it drains if the player is slow
+      if (this.state !== 'dazed') { this.crackT -= dt; if (this.crackT <= 0) this.crack = 0; }
       const sp = G.BOSS.speed * game.diff.speed * (1 + 0.25 * (this.phase - 1)) * (1 + 0.15 * game.loop);
       switch (this.state) {
         case 'enter':
@@ -255,19 +266,35 @@
         case 'spit':
           this.vx = 0; G.Phys.step(this, dt);
           if (this.t > 0.55 && !this.spat) { this.spat = true; game.bossSpit(this); }
-          if (this.t > 0.9) { this.setState('walk'); this.actT = 1.5 + Math.random() * 1.5; }
+          if (this.t > 0.9) { this.setState('walk'); this.actT = (1.5 + Math.random() * 1.5) * this.pace(game); }
           break;
+        case 'windup': {
+          // anticipation: planted on its ledge, facing the landing spot, still dangerous to touch
+          const L = this.leap;
+          this.vx = 0; G.Phys.step(this, dt);
+          const d = Math.sign(L.x1 - this.x);
+          if (d) this.dir = d;
+          if (this.t >= this.windupDur) {
+            L.x0 = this.x; L.y0 = this.y;
+            this.onGround = false; this.plat = null; this.vy = 0;
+            this.setState('leap');
+            sfx().leap();
+            G.emit('bossLeap', { boss: this, leap: L });
+          }
+          break;
+        }
         case 'leap': {
           const L = this.leap, k = Math.min(1, this.t / L.dur);
           this.x = L.x0 + (L.x1 - L.x0) * k;
           this.y = L.y0 + (L.y1 - L.y0) * k - Math.sin(Math.PI * k) * L.arc;
           if (k >= 1) {
             this.onGround = true; this.plat = L.plat; this.vy = 0;
+            this.leap = null;
             this.landFx(game);
             if (L.stomp) game.stomp(this);
             this.setState('walk');
-            this.charging = this.plat.isFloor && this.phase >= 2 && Math.random() < 0.5;
-            this.actT = this.plat.isFloor ? 3 + Math.random() : 5 + Math.random() * 2;
+            this.charging = this.plat.isFloor && this.phase >= 2 && Math.random() < this.tune('charge');
+            this.actT = (this.plat.isFloor ? 3 + Math.random() : 5 + Math.random() * 2) * this.pace(game);
           }
           break;
         }
@@ -276,53 +303,117 @@
           this.dazeT -= dt;
           if (this.dazeT <= 0) { this.setState('walk'); this.crack = 0; this.actT = 0.8; this.flash = 0.4; sfx().roar(); G.emit('bossRecover', { boss: this }); }
           break;
-        case 'dying':
-          if (Math.random() < dt * 20) game.burst(this.x + Math.random() * this.w, this.y + Math.random() * this.h, 6, ['#ffd166', '#ff6b5a', '#c77dff']);
-          if (this.t > 2.6) { this.dead = true; game.burst(this.cx, this.y + this.h / 2, 60, ['#ffd166', '#ff6b5a', '#c77dff', '#fff']); G.emit('bossExplode', { boss: this }); }
+        case 'dying': {
+          // death throes: ruptures that come faster and harder until the final explosion
+          const k = Math.min(1, this.t / DYING_T);
+          this.popT -= dt;
+          if (this.popT <= 0) {
+            this.pops++;
+            const big = this.pops % 3 === 1;
+            this.popT = (0.3 - 0.16 * k) * (0.8 + Math.random() * 0.4);
+            const x = this.x + 6 + Math.random() * (this.w - 12), y = this.y + 4 + Math.random() * (this.h - 8);
+            game.burst(x, y, big ? 14 : 7, ['#ffd166', '#ff6b5a', '#c77dff', '#fff']);
+            game.shake = Math.max(game.shake, big ? 0.35 + 0.2 * k : 0.25);
+            if (big) { game.flashT = Math.max(game.flashT, 0.16); this.flash = 0.08; }
+            sfx().bossPop(k);
+            G.emit('bossPop', { boss: this, x, y, big, k });
+          }
+          if (this.t > DYING_T) {
+            this.dead = true;
+            game.burst(this.cx, this.y + this.h / 2, 60, ['#ffd166', '#ff6b5a', '#c77dff', '#fff']);
+            game.shake = Math.max(game.shake, 0.9); game.flashT = Math.max(game.flashT, 0.25);
+            game.hitstop = Math.max(game.hitstop, 0.1);
+            sfx().explode();
+            G.emit('bossExplode', { boss: this });
+          }
           break;
+        }
       }
     }
     landFx(game) { game.shake = Math.max(game.shake, 0.35); sfx().stomp(); game.dust(this.cx, this.y + this.h, 14); G.emit('bossLand', { boss: this }); }
-    act(game) {
+    // Start the telegraphed wind-up for a leap; the jump itself happens when the wind-up ends.
+    windup(game, leap) {
+      const B = G.BOSS;
+      this.leap = leap;
+      this.vx = 0; this.charging = false;
+      this.windupDur = Math.max(B.windupMin, B.windup - B.windupStep * (this.phase - 1) - 0.02 * game.loop);
+      this.setState('windup');
+      sfx().growl(this.windupDur);
+      G.emit('bossWindup', { boss: this, leap });
+    }
+    // force: 'leap' | 'spit' (optional, for tests); otherwise the boss decides
+    act(game, force) {
       this.charging = false;
+      const ph = this.phase;
       const onFloor = this.plat && this.plat.isFloor;
       const minions = game.enemies.filter((e) => !e.dead && e.state !== 'kicked').length;
-      const r = Math.random();
-      if (minions < 2 + this.phase && r < 0.45) { this.setState('spit'); this.spat = false; this.mouth = 0.9; G.emit('bossSpitStart', { boss: this }); return; }
-      // leap between center ledge and floor
+      const spit = force ? force === 'spit' : minions < 2 + ph && Math.random() < 0.45;
+      if (spit) { this.setState('spit'); this.spat = false; this.mouth = 0.9; G.emit('bossSpitStart', { boss: this }); return; }
+      // leap between center ledge and floor; later phases aim the floor stomp at a player
       const target = onFloor ? G.level.center : G.level.floor;
-      const x1 = onFloor ? target.x + 20 + Math.random() * (target.w - 40 - this.w) : 40 + Math.random() * (W - 80 - this.w);
-      this.leap = { x0: this.x, y0: this.y, x1, y1: target.y - this.h, arc: 60, dur: 0.85, plat: target, stomp: true };
-      this.onGround = false;
-      this.setState('leap');
-      sfx().roar();
-      G.emit('bossLeap', { boss: this, leap: this.leap });
+      let x1;
+      if (onFloor) x1 = target.x + 20 + Math.random() * (target.w - 40 - this.w);
+      else {
+        const prey = Math.random() < this.tune('aim') ? this.nearestPlayer(game) : null;
+        x1 = prey ? Math.max(40, Math.min(W - 40 - this.w, prey.cx - this.w / 2 + (Math.random() - 0.5) * 30)) : 40 + Math.random() * (W - 80 - this.w);
+      }
+      this.windup(game, { x0: this.x, y0: this.y, x1, y1: target.y - this.h, arc: 60 + 8 * (ph - 1), dur: 0.85 - 0.05 * (ph - 1), plat: target, stomp: true });
+    }
+    nearestPlayer(game) {
+      let best = null, bd = 1e9;
+      for (const p of game.players) {
+        if (!p.alive) continue;
+        const d = Math.abs(G.dxWrap(p.cx, this.cx));
+        if (d < bd) { bd = d; best = p; }
+      }
+      return best;
     }
     crackHit(n, game) {
-      if (this.state !== 'walk' && this.state !== 'spit') return;
-      this.crack += n; this.crackT = 3.5; this.wobble = 0.3; this.flash = 0.15;
+      // crackable while walking, spitting or winding up a leap (never during the post-hit leap)
+      const open = this.state === 'walk' || this.state === 'spit' || (this.state === 'windup' && this.invuln <= 0);
+      if (!open) return;
+      const need = (this.crackNeed = game.diff.crack);
+      this.crack = Math.min(need, this.crack + n); this.crackT = 3.5; this.wobble = 0.3; this.flash = 0.15;
       sfx().bossHit();
       game.shake = Math.max(game.shake, 0.15);
-      G.emit('bossCrack', { boss: this, crack: this.crack, need: game.diff.crack });
-      if (this.crack >= game.diff.crack) {
+      G.emit('bossCrack', { boss: this, crack: this.crack, need });
+      if (this.crack >= need) {
+        this.leap = null; this.charging = false;
         this.setState('dazed'); this.dazeT = 3.6 * game.diff.daze; this.vy = -200; this.onGround = false;
         game.pop(this.cx, this.y - 6, 'FLIPPED!', '#ffd166');
         G.emit('bossFlip', { boss: this });
       }
     }
     hurt(game, player) {
-      this.hp--;
-      this.killer = player;
+      if (this.state !== 'dazed') return;
+      const phase0 = this.phase;
+      this.hp = Math.max(0, this.hp - 1);
+      this.killer = player; this.crack = 0;
       game.award(player, 5000, this.cx, this.y);
       sfx().bossHit(); sfx().roar();
-      game.shake = 0.6; game.hitstop = 0.18;
+      game.shake = 0.6; game.hitstop = Math.max(game.hitstop, 0.18);
       game.burst(this.cx, this.y + 10, 30, ['#ffd166', '#c77dff', '#fff']);
       G.emit('bossHurt', { boss: this, player, hp: this.hp });
-      if (this.hp <= 0) { this.setState('dying'); sfx().bossDie(); G.emit('bossDie', { boss: this }); return; }
-      this.invuln = 1.5; this.crack = 0;
+      if (this.hp <= 0) {
+        const F = G.FEEL;
+        this.invuln = 0; this.leap = null; this.popT = 0.15; this.pops = 0;
+        this.setState('dying');
+        // KNOCKOUT: a deliberate freeze-frame with a white-hot flash and a big jolt
+        game.hitstop = F.koStop;
+        game.shake = Math.max(game.shake, F.koShake);
+        game.flashT = Math.max(game.flashT, F.koFlash);
+        sfx().bossDie();
+        G.emit('bossDie', { boss: this });
+        sfx().knockout();
+        G.emit('knockout', { boss: this, player });
+        if (game.onKnockout) game.onKnockout(this, player);
+        return;
+      }
+      if (this.phase > phase0) { sfx().enrage(); G.emit('bossPhase', { boss: this, phase: this.phase }); }
+      // post-hit retreat to the center ledge: wind-up then leap, harmless the whole way
       const c = G.level.center;
-      this.leap = { x0: this.x, y0: this.y, x1: c.x + c.w / 2 - this.w / 2, y1: c.y - this.h, arc: 90, dur: 1.0, plat: c, stomp: true };
-      this.setState('leap');
+      this.windup(game, { x0: this.x, y0: this.y, x1: c.x + c.w / 2 - this.w / 2, y1: c.y - this.h, arc: 90, dur: 1.0, plat: c, stomp: true });
+      this.invuln = this.windupDur + 1.5;
       game.musicBoost = 8 * (this.phase - 1);
     }
   }

@@ -8,6 +8,7 @@
     { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], jump: ['KeyW', 'Space', 'KeyJ'] },
     { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], jump: ['ArrowUp', 'Enter', 'Numpad0', 'Slash'] },
   ];
+  const JUMP_KEYS = [...new Set(BIND.flatMap((b) => b.jump))];
   // every bound key is kept from the browser (Firefox '/' quick-find, Space/arrow scrolling, ...)
   const BLOCK = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'Slash', 'Enter', 'Numpad0', 'Backspace']);
 
@@ -77,6 +78,8 @@
         left: anyPressed(['KeyA', 'ArrowLeft']) || pp('left'),
         right: anyPressed(['KeyD', 'ArrowRight']) || pp('right'),
         confirm: anyPressed(['Space', 'Enter', 'KeyJ']) || pp('jump') || pp('start'),
+        // any player's JUMP (incl. W / Up, which navigate menus): for "press jump" prompts
+        jump: anyPressed(JUMP_KEYS) || pp('jump'),
         back: anyPressed(['Escape', 'Backspace']) || pp('back'),
         pause: anyPressed(['Escape', 'KeyP']) || pp('start'),
       };

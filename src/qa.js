@@ -182,7 +182,7 @@
       },
     },
     '06_boss_leap': {
-      note: 'Final wave: GORGEMAW mid-leap from its centre ledge down onto the floor (a stomp that stuns grounded players), minions roaming.',
+      note: 'Final wave: GORGEMAW mid-leap from its centre ledge down onto the floor (after its wind-up; the landing stomp stuns grounded players), minions roaming.',
       run() {
         const g = begin(11, 1); god(true);
         g.players[0].score = 172900; g.coins = 8;
@@ -191,9 +191,9 @@
         put('grub', 60, ledgeY.top, { dir: 1, tier: 1 });
         step(0.3);
         placePlayer(g.players[0], 300, ledgeY.floor);
-        g.boss.act(g);
-        if (g.boss.state !== 'leap') { g.boss.setState('walk'); g.boss.act(g); }
-        stepUntil(() => g.boss.state !== 'leap' || g.boss.t > g.boss.leap.dur * 0.8, 2);
+        g.boss.act(g, 'leap');
+        stepUntil(() => g.boss.state === 'leap', 1.5);
+        stepUntil(() => g.boss.state !== 'leap' || g.boss.t > g.boss.leap.dur * 0.7, 2);
       },
     },
     '07_boss_flipped': {
@@ -273,10 +273,12 @@
       players: g.players.map((p) => ({ idx: p.idx, x: r1(p.x), y: r1(p.y), alive: p.alive, dead: p.dead, out: p.out, onGround: p.onGround, score: p.score, combo: p.combo, shield: !!p.shield, stunned: p.stunT > 0 })),
       enemies: g.enemies.map((e) => ({ type: e.type, state: e.state, tier: e.tier, angry: !!e.angry, frenzy: !!e.frenzy, x: r1(e.x), y: r1(e.y) })),
       enemyStates: counts,
-      boss: g.boss ? { state: g.boss.state, hp: g.boss.hp, maxHp: g.boss.maxHp, crack: g.boss.crack, crackNeeded: g.diff.crack, phase: g.boss.phase, x: r1(g.boss.x), y: r1(g.boss.y), onGround: g.boss.onGround } : null,
+      boss: g.boss ? { state: g.boss.state, hp: g.boss.hp, maxHp: g.boss.maxHp, crack: g.boss.crack, crackNeeded: g.boss.crackNeed || g.diff.crack, phase: g.boss.phase, x: r1(g.boss.x), y: r1(g.boss.y), onGround: g.boss.onGround, invulnerable: g.boss.invuln > 0, leapTarget: g.boss.leap ? { x: r1(g.boss.leap.x1), y: r1(g.boss.leap.y1 + g.boss.h) } : null } : null,
       pickups: pick, wisps: g.wisps.length,
       fx: Object.assign({ floaters: UI.floaters ? UI.floaters.length : 0, shake: r2(g.shake), hitstop: r2(g.hitstop), flash: r2(g.flashT) }, fxArrays, FX.stats ? FX.stats() : {}),
       shop: g.state === 'shop' ? g.shopItems().map((i) => ({ name: i.name, cost: i.cost, available: i.ok })) : undefined,
+      hiscore: g.hiscore, newBest: !!g.newBest, prevHi: g.prevHi, stats: g.stats || null,
+      reachedWave: g.reachedWave, reachedTitle: g.reachedTitle, bossSlain: !!g.bossSlain,
     };
   }
 
