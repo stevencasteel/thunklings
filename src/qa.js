@@ -120,11 +120,11 @@
       run() { const seen = allSeen(); delete seen.sting; begin(3, 1, { seen }); step(1.0); },
     },
     '02_wave_intro': {
-      note: 'Opening of wave 1: wave banner fading out as the first critter crawls out of the top-left burrow; solo player on the floor.',
+      note: 'Opening of wave 1: wave banner up while the first critter starts crawling out of the top-left burrow (spawn tell on the log); solo player on the floor.',
       run() { begin(0, 1); stepUntil(() => G().Game.enemies.length > 0, 4); step(0.3); },
     },
     '03_combat_chain': {
-      note: '2-player co-op, late wave 10. P1 has just kicked a flipped critter into another (chain combo x2, impact frame); at the same instant P2 head-bumps the low-left ledge right under a critter. Also in frame: a flipped quill on the right mid ledge about to wake up, and a Dangler perched under the top-right ledge, primed to dive.',
+      note: '2-player co-op, late wave 10. P1 has just kicked a flipped critter into others (chain combo, impact frame of the latest link); at the same instant P2 head-bumps the low-left ledge right under a critter. Also in frame: a flipped quill on the right mid ledge about to wake up, and a Dangler perched under the top-right ledge, primed to dive.',
       run() {
         const setup = () => {
           const g = begin(9, 2); god(true);
@@ -136,7 +136,7 @@
           const c = put('blob', 236, ledgeY.floor, { dir: -1 });
           const target = put('grub', 64, ledgeY.low, { dir: 1, tier: 1 });
           put('rime', 360, ledgeY.low, { dir: -1 });
-          put('sting', 420, ledgeY.mid, { dir: -1 });
+          put('sting', 300, ledgeY.mid, { dir: -1 });
           put('mole', 210, ledgeY.mid, { dir: 1, tier: 2 });
           put('quill', 90, ledgeY.top, { dir: 1 });
           put('grub', 330, ledgeY.top, { dir: -1, tier: 3 });
@@ -154,13 +154,24 @@
           placePlayer(p2, 40, ledgeY.floor); p2.facing = 1;
           return { g, p1, p2, a, target };
         };
-        const S = setup();
-        // P2 jumps first so its head-bump wave is near its peak when P1's chain link lands
-        S.p2.x = S.target.cx - S.p2.w / 2 + 6; key('ArrowUp', true);
-        S.p2.vy = G().PLAYER.jumpV; S.p2.onGround = false; S.p2.cut = false; S.p2.coyote = 0;
-        step(0.11);
+        // pass 1 (same seed, identical sim): record which ticks move the players until link 3 lands
+        let S = setup();
         S.g.kick(S.p1, S.a);
-        stepUntil(() => S.p1.combo >= 2, 0.6);
+        const active = [];
+        while (S.p1.combo < 3 && active.length < 120) { active.push(S.g.hitstop <= 0); S.g.update(STEP); }
+        const n = active.length;
+        // pass 2: P2 jumps so its head-bump wave peaks on the tick the latest chain link lands
+        restoreState(); S = setup();
+        S.g.kick(S.p1, S.a);
+        let pressAt = n, need = Math.round(0.17 / STEP);
+        while (pressAt > 0 && need > 0) { pressAt--; if (active[pressAt]) need--; }
+        for (let i = 0; i < n; i++) {
+          if (i === pressAt) {
+            S.p2.x = S.target.cx - S.p2.w / 2 + 6; key('ArrowUp', true);
+            S.p2.vy = G().PLAYER.jumpV; S.p2.onGround = false; S.p2.cut = false; S.p2.coyote = 0;
+          }
+          S.g.update(STEP);
+        }
         step(0.03); key('ArrowUp', false);
       },
     },
@@ -192,7 +203,25 @@
         g.coins = 19; g.shopIdx = 3; step(0.6);
       },
     },
-    '06_boss_leap': {
+    '06_boss_windup': {
+      note: 'Final wave, boss in PHASE II: GORGEMAW crouched in the wind-up before a leap. Its landing marker is already on the floor where it will come down, and the ceiling has cracked loose stalactites (warning marks on the ledges below them).',
+      run() {
+        const g = begin(11, 1); god(true);
+        seedScore(g.players[0], 168400); g.coins = 8;
+        stepUntil(() => g.boss && g.boss.state === 'walk', 8);
+        g.boss.hp = g.boss.maxHp - 1; // phase II
+        G().emit('bossPhase', { boss: g.boss, phase: g.boss.phase });
+        step(3.0);
+        if (g.boss.state !== 'walk') stepUntil(() => g.boss.state === 'walk' && g.boss.onGround && g.boss.plat === G().level.center, 6);
+        put('grub', 90, ledgeY.low, { dir: 1 }); put('quill', 400, ledgeY.low, { dir: -1 });
+        step(0.3);
+        placePlayer(g.players[0], 300, ledgeY.floor);
+        g.boss.act(g, 'leap');
+        stepUntil(() => g.boss.state === 'windup', 0.5);
+        stepUntil(() => g.boss.state !== 'windup' || g.boss.t > (g.boss.windupDur || 0.45) * 0.75, 1);
+      },
+    },
+    '07_boss_leap': {
       note: 'Final wave, boss in PHASE II (one hit already taken): GORGEMAW mid-leap from its centre ledge down onto the floor (after its wind-up; the landing stomp stuns grounded players), minions roaming.',
       run() {
         const g = begin(11, 1); god(true);
@@ -211,7 +240,7 @@
         stepUntil(() => g.boss.state !== 'leap' || g.boss.t > g.boss.leap.dur * 0.7, 2);
       },
     },
-    '07_boss_flipped': {
+    '08_boss_flipped': {
       note: 'GORGEMAW cracked and flipped belly-up on the floor (its vulnerable window, crack meter full); P1 is running in toward its belly a moment before the hit.',
       run() {
         const g = begin(11, 1); god(true);
@@ -231,7 +260,7 @@
         key('ArrowLeft', false);
       },
     },
-    '08_boss_death': {
+    '09_boss_death': {
       note: 'Killing blow landed: GORGEMAW in its death throes (dying state, ~0.6 s after the final hit).',
       run() {
         const g = begin(11, 1); god(true);
@@ -246,7 +275,7 @@
         step(0.6);
       },
     },
-    '09_victory': {
+    '10_victory': {
       note: 'Realm cleared screen after the boss dies. Score and run stats are seeded by the scenario to represent a full 12-wave run (the scenario itself starts at wave 12).',
       run() {
         const g = begin(11, 1); god(true);
@@ -260,7 +289,7 @@
         step(2.6);
       },
     },
-    '10_game_over': {
+    '11_game_over': {
       note: 'Game over screen after the last life is lost on wave 7. Score and run stats are seeded by the scenario to represent the waves played before it.',
       run() {
         const g = begin(6, 1); g.lives = 0; seedScore(g.players[0], 88150);

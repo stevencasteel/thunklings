@@ -77,7 +77,7 @@
   // boss-arena stalactites (phase II+): crack loose at the ceiling, hang as a warning, then fall
   // and shatter on the first ledge top (or the floor). index = phase - 1 for the per-phase arrays.
   G.DROPS = {
-    w: 10, h: 18, hangY: 20,                   // hang just below the HUD plates so corner drops stay visible
+    w: 10, h: 18, hangY: 24,                   // hang just below the HUD plates so corner drops stay visible
     warn: 0.9, warnLoop: 0.1, warnMin: 0.6, warnEasy: 1.2,
     grav: 1000, maxFall: 520,
     perLeap: [0, 2, 3, 3], onPhase: [3, 4],   // per leap wind-up / on a phase change

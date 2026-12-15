@@ -78,5 +78,5 @@ Observable traits:
 ## Shot list (captured by `tools/qa/capture.js`, one PNG per scenario)
 
 `00_title`, `01_threat_card`, `02_wave_intro`, `03_combat_chain`, `04_quake_impact`, `05_shop`,
-`06_boss_leap`, `07_boss_flipped`, `08_boss_death`, `09_victory`, `10_game_over`, plus
+`06_boss_windup`, `07_boss_leap`, `08_boss_flipped`, `09_boss_death`, `10_victory`, `11_game_over`, plus
 `telemetry.json` (one entry per shot, a `note` saying what the frame is meant to show, perf, soak).
