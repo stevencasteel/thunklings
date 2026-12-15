@@ -6,8 +6,9 @@
 // (directional, decaying shake plus a sprung kick-back).
 // Game logic calls the spawn helpers (burst/dust/debris/puff) and emits events (see G.emit calls in
 // game.js / entities.js); most effects here are driven by subscribing to those events.
-// Layers (render.js): drawUnder (behind actors) -> drawPuffs -> drawParticles -> drawOver ->
-// drawKickFX (kick impacts + trails, right under the kicked critters) -> drawPost (screen space).
+// Layers (render.js): drawUnder (behind actors: shockwaves, kick smears, knockout backlight) ->
+// drawPuffs -> drawParticles -> drawOver -> drawKickFX (kick stars, right under the kicked
+// critters) -> drawPost (screen space).
 // Cost model (headless software raster): stroked rings are nearly free, image blits cost by
 // destination area, so glows and flash cores stay small and the big shapes are thin strokes or rays.
 // Every list is capped. FX uses its own RNG so it never disturbs the gameplay random stream.
@@ -193,7 +194,7 @@
     waves: [],
     flashCol: '#fff0c8', flashX: W / 2, flashY: H / 2,
     celebT: 0, celebAcc: 0, dieAcc: 0, time: 0, _celebUI: null,
-    phaseT: 0, phaseAcc: 0, phaseBeatN: 0, bossStepT: 0, stepSide: 0,
+    phaseT: 0, phaseAcc: 0, phaseBeatN: 0, bossStepT: 0, stepSide: 0, sifts: [],
     _ovf: 0, _ko: new WeakSet(),
 
     init() {
@@ -204,7 +205,7 @@
     clear() {
       this.particles = []; this.puffs = []; this.rings = []; this.flashes = []; this.waves = []; this.embers = [];
       this.celebT = 0; this.celebAcc = 0; this.dieAcc = 0; this._celebUI = null;
-      this.phaseT = 0; this.phaseAcc = 0; this.phaseBeatN = 0; this.bossStepT = 0;
+      this.phaseT = 0; this.phaseAcc = 0; this.phaseBeatN = 0; this.bossStepT = 0; this.sifts = [];
       cam.x = cam.y = cam.vx = cam.vy = 0;
     },
     stats() {
@@ -355,12 +356,26 @@
 
       // phase change: the ceiling sheds dust, pebbles and the odd chunk for a couple of seconds,
       // and the arena thumps like a heartbeat
+      if (this.phaseT <= 0 && this.sifts.length) this.sifts = [];
       if (this.phaseT > 0) {
         this.phaseT -= dt;
         const el = PHASE_DUR - this.phaseT;
         const beat = Math.floor(el * BEAT_HZ);
         if (beat > this.phaseBeatN) { this.phaseBeatN = beat; kick(0, 1.6); shake(0.14, 0, 1); }
-        this.phaseAcc += dt * 44 * Math.min(1, this.phaseT / 0.6 + 0.2);
+        // a few columns of grit pour from cracks in the ceiling ...
+        const fade = Math.min(1, this.phaseT / 0.6 + 0.2);
+        for (const sf of this.sifts) {
+          sf.acc += dt * 26 * fade;
+          while (sf.acc >= 1) {
+            sf.acc--;
+            if (rnd() < 0.78) {
+              const p = part(DUSTK, sf.x + rr(-2.5, 2.5), rr(4, 12), rr(-4, 4), rr(50, 100), rr(1.1, 1.7), rr(1.5, 2.6), pick(TRICKLE));
+              p.g = 110; p.dr = 0.4; p.a = 0.62; p.grow = 0.6;
+            } else shards(sf.x + rr(-3, 3), rr(4, 10), 1, ROCK, 10, 40, 0.8, 1.5, { up: false, g: 500, life: 1.8 });
+          }
+        }
+        // ... while dust and pebbles rain all along it
+        this.phaseAcc += dt * 40 * fade;
         while (this.phaseAcc >= 1) {
           this.phaseAcc--;
           const x = rr(4, W - 4), r = rnd();
@@ -380,15 +395,15 @@
           const cx = d.x + d.w / 2;
           let acc = (dropAcc.get(d) || 0);
           if (d.state === 'warn') {
-            const k = d.warnDur ? clamp(d.t / d.warnDur, 0, 1) : 0.5;
+            const k = d.warnDur ? clamp(d.t / d.warnDur, 0, 1) : 0.5, cy = crackY(d);
             acc += dt * (12 + 26 * k);
             while (acc >= 1) {
               acc--;
               const sx = cx + (rnd() < 0.5 ? -1 : 1) * rr(2, 7);
               if (rnd() < 0.72) {
-                const p = part(DUSTK, sx, CRACK_Y + rr(0, 2), rr(-5, 5), rr(10, 34), rr(0.55, 0.9), rr(1.8, 2.8), pick(TRICKLE));
+                const p = part(DUSTK, sx, cy + rr(0, 2), rr(-5, 5), rr(10, 34), rr(0.55, 0.9), rr(1.8, 2.8), pick(TRICKLE));
                 p.g = 130; p.dr = 1; p.a = 0.75; p.grow = 0.5;
-              } else shards(sx, CRACK_Y + 1, 1, ROCK, 5, 25, 0.7, 1.2, { up: false, g: 480, life: 0.9 });
+              } else shards(sx, cy + 1, 1, ROCK, 5, 25, 0.7, 1.2, { up: false, g: 480, life: 0.9 });
             }
           } else if (d.state === 'fall') {
             acc += dt * 30;
@@ -475,8 +490,8 @@
       c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.imageSmoothingQuality = sq;
     },
 
-    // under the actors: ground shockwaves, the knockout backlight, warning glows, the leaping
-    // boss's speed lines and the falling stalactites' streaks
+    // under the actors: ground shockwaves, kick rings and rays, the kicked critters' colour smears,
+    // the knockout backlight, warning glows, the leaping boss's wake and the stalactites' streaks
     drawUnder(c, game) {
       const sq = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low';
       const t = game.t;
@@ -691,7 +706,8 @@
   const GHOST_T = [0.035, 0.07, 0.105];
   const GHOST_A = [0.34, 0.2, 0.1];
   const PHASE_DUR = 2.6, BEAT_HZ = 1.5;
-  const CRACK_Y = 14;
+  // where a hanging stalactite's crack is: its own top edge (it hangs just under the HUD plates)
+  const crackY = (d) => (d && d.state === 'warn' && d.y > 4 ? d.y : 20);
   const kickAt = new WeakMap();
   const chainedK = new WeakSet();
   const launchY = new WeakMap();
@@ -1044,7 +1060,7 @@
   // [side, first sample, last sample]
   const SPEED_LINES = [[1, 1, 7], [-1, 2, 9], [0.35, 4, 10]];
 
-  // ------------------------------------------------------------ boss leap speed lines (under it)
+  // ------------------------------------------------------------ boss leap wake (under it)
   const LP = new Float32Array(2 * 11);
   function leapTrail(c, b) {
     const L = b.leap, k = clamp(b.t / (L.dur || 1), 0, 1);
@@ -1055,11 +1071,11 @@
       LP[i * 2] = L.x0 + (L.x1 - L.x0) * kk + b.w / 2;
       LP[i * 2 + 1] = L.y0 + (L.y1 - L.y0) * kk - Math.sin(Math.PI * kk) * L.arc + b.h / 2;
     }
-    // wind wake: a warm translucent ribbon as wide as the body tracing the arc it flew (the
-    // straight speed lines off its trailing edge are drawn with the sprite)
+    // a faint dusty wake as wide as the body tracing the arc it flew (the speed lines off its
+    // trailing edge are drawn with the sprite itself)
     const W0 = b.w * 0.9;
     c.globalCompositeOperation = 'lighter';
-    c.fillStyle = '#ff9a5a';
+    c.fillStyle = '#c89a8a';
     c.beginPath();
     for (let i = 0; i <= N; i++) {
       const j = Math.min(N, i + 1), h = j - 1;
@@ -1071,32 +1087,8 @@
     }
     for (let i = N; i >= 0; i--) c.lineTo(NR[i * 2], NR[i * 2 + 1]);
     c.closePath();
-    c.globalAlpha = 0.26; c.fill();
-    // speed lines streaming off the body along the arc: bright near the body, fading behind
-    c.lineCap = 'round';
-    for (let s = 0; s < LEAP_LINES.length; s++) {
-      const [off, n1, lw, al] = LEAP_LINES[s];
-      c.strokeStyle = s % 3 === 1 ? '#ffd0a0' : '#fff4e6';
-      const mid = Math.round(n1 * 0.55);
-      for (let pass = 0; pass < 2; pass++) {
-        c.lineWidth = pass ? lw * 0.6 : lw; c.globalAlpha = pass ? al * 0.45 : al;
-        c.beginPath();
-        const i0 = pass ? mid : 1, i1 = pass ? n1 : mid;
-        for (let i = i0; i <= i1; i++) {
-          const j = Math.min(N, i + 1), h = j - 1;
-          let dx = LP[j * 2] - LP[h * 2], dy = LP[j * 2 + 1] - LP[h * 2 + 1];
-          const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-          const o = off * W0 * 0.5 * (1 - 0.2 * i / N);
-          const x = LP[i * 2] - dy * o, y = LP[i * 2 + 1] + dx * o;
-          if (i === i0) c.moveTo(x, y); else c.lineTo(x, y);
-        }
-        c.stroke();
-      }
-    }
-    c.lineCap = 'butt';
+    c.globalAlpha = 0.14; c.fill();
   }
-  // [offset across the body (x half width), samples long, width, alpha]
-  const LEAP_LINES = [[0, 10, 2.4, 0.7], [0.55, 9, 1.8, 0.7], [-0.55, 9, 1.8, 0.7], [0.9, 7, 1.2, 0.6], [-0.9, 8, 1.2, 0.6]];
 
   // ------------------------------------------------------------ falling stalactite streaks
   function dropStreaks(c, drops) {
@@ -1125,7 +1117,7 @@
     const cv = document.createElement('canvas'); cv.width = (W + 24) * s; cv.height = (H + 24) * s;
     const g = cv.getContext('2d'); g.scale(s, s); g.translate(12, 12);
     const vg = g.createRadialGradient(W / 2, H / 2, H * (kind ? 0.3 : 0.4), W / 2, H / 2, H * 0.95);
-    if (kind) { vg.addColorStop(0, 'rgba(150,10,30,0)'); vg.addColorStop(0.6, 'rgba(150,14,34,0.22)'); vg.addColorStop(1, 'rgba(120,8,26,0.6)'); }
+    if (kind) { vg.addColorStop(0, 'rgba(150,10,30,0)'); vg.addColorStop(0.55, 'rgba(160,14,34,0.3)'); vg.addColorStop(1, 'rgba(130,8,26,0.75)'); }
     else { vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.45)'); }
     g.fillStyle = vg; g.fillRect(-12, -12, W + 24, H + 24);
     vig[kind] = { s, cv };
@@ -1462,17 +1454,17 @@
   on('dropWarn', (d) => {
     const s = d.drop;
     if (!s) return;
-    const x = s.x + s.w / 2;
-    dustBurst(x, CRACK_Y + 1, 3, CEIL_DUST[0], 22, { ang: Math.PI / 2, spread: 1.2, g: 60, a: 0.55, size: 0.7 });
-    shards(x, CRACK_Y + 1, 2, ROCK, 10, 40, 0.8, 1.3, { up: false, g: 480, life: 0.9 });
+    const x = s.x + s.w / 2, y = crackY(s) + 1;
+    dustBurst(x, y, 3, CEIL_DUST[0], 22, { ang: Math.PI / 2, spread: 1.2, g: 60, a: 0.55, size: 0.7 });
+    shards(x, y, 2, ROCK, 10, 40, 0.8, 1.3, { up: false, g: 480, life: 0.9 });
   });
   on('dropFall', (d) => {
     const s = d.drop;
     if (!s) return;
-    const x = s.x + s.w / 2;
-    ring(x, CRACK_Y + 1, 2, 13, 0.22, '#e8d8c8', 1.3, { sy: 0.5, hard: true });
-    dustBurst(x, CRACK_Y + 2, 4, CEIL_DUST[1], 40, { ang: Math.PI / 2, spread: 1, g: 60, a: 0.6, size: 0.8 });
-    shards(x, CRACK_Y + 1, 3, ROCK, 20, 60, 0.9, 1.5, { up: false, g: 520, life: 0.9 });
+    const x = s.x + s.w / 2, y = Math.max(4, s.y) + 1;
+    ring(x, y, 2, 13, 0.22, '#e8d8c8', 1.3, { sy: 0.5, hard: true });
+    dustBurst(x, y + 1, 4, CEIL_DUST[1], 40, { ang: Math.PI / 2, spread: 1, g: 60, a: 0.6, size: 0.8 });
+    shards(x, y, 3, ROCK, 20, 60, 0.9, 1.5, { up: false, g: 520, life: 0.9 });
   });
   on('dropShatter', (d) => {
     const s = d.drop;
@@ -1483,7 +1475,7 @@
       return;
     }
     flash('burst', x, y - 3, 7, 0.16, '#ffe2b0');
-    ring(x, y, 3, 34, 0.32, '#f0dcc0', 1.8, { sy: 0.32, under: true });
+    ring(x, y, 3, 30, 0.3, '#d8c4b4', 1.4, { sy: 0.32, under: true, hard: true });
     shards(x, y - 4, 7, ROCK, 60, 190, 2.5, 3.6, { up: true, lift: 60, life: 1.1 });
     shards(x, y - 6, 3, CRYSTAL, 70, 170, 2.5, 3.2, { up: true, glint: true, lift: 80, life: 1.1 });
     shards(x, y - 3, 5, ROCK, 40, 140, 1, 1.6, { up: true, lift: 40 });
@@ -1609,6 +1601,12 @@
     shake(0.5, 0.2, 1);
     kick(0, 3);
     FX.phaseT = PHASE_DUR; FX.phaseAcc = 0; FX.phaseBeatN = 0;
+    FX.sifts = [];
+    for (let i = 0; i < 4; i++) {
+      let sx = rr(24, W - 24);
+      if (Math.abs(sx - x) < 40) sx = (sx + W / 2) % W;
+      FX.sifts.push({ x: clamp(sx, 20, W - 20), acc: rnd() });
+    }
   });
   on('bossRecover', (d) => {
     const b = d.boss;
@@ -1622,7 +1620,7 @@
     if (!b || FX._ko.has(b)) return;
     FX._ko.add(b);
     const x = b.cx, y = b.y + b.h / 2;
-    flash('burst', x, y, 32, 0.5, '#ffe28a', { under: true });
+    flash('burst', x, y, 26, 0.36, '#ffe28a', { under: true });
     flash('rays', x, y, 160, 0.6, '#fff6d8', { n: 12, wd: 3.4, a: 0.6, under: true });
     ring(x, y, 34, 300, 0.85, '#ffffff', 5, { under: true });
     ring(x, y, 20, 200, 0.7, '#ffc23d', 3, { delay: 0.06, under: true });
