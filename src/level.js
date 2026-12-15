@@ -10,9 +10,10 @@
   G.dxWrap = (a, b) => { let d = a - b; if (d > W / 2) d -= W; else if (d < -W / 2) d += W; return d; };
   G.wrapX = (e) => { const c = e.x + e.w / 2; if (c >= W) e.x -= W; else if (c < 0) e.x += W; };
   G.approach = (v, t, a) => (v < t ? Math.min(v + a, t) : Math.max(v - a, t));
+  const OFFS = [0, W, -W];
   G.overlap = (a, b, inset = 0) => {
     if (a.y + inset >= b.y + b.h || a.y + a.h - inset <= b.y) return false;
-    for (const off of [0, W, -W]) {
+    for (const off of OFFS) {
       const ax = a.x + off;
       if (ax + inset < b.x + b.w && ax + a.w - inset > b.x) return true;
     }
@@ -20,7 +21,7 @@
   };
   function overlapX(e, p) {
     let best = 0, bo = 0;
-    for (const off of [0, W, -W]) {
+    for (const off of OFFS) {
       const a = e.x + off;
       const ov = Math.min(a + e.w, p.x + p.w) - Math.max(a, p.x);
       if (ov > best) { best = ov; bo = off; }

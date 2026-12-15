@@ -47,13 +47,26 @@
   });
   addEventListener('blur', autoPause);
 
+  // keyboard focus inside embeds (itch iframe): grab it on load and on any click
+  try { window.focus(); } catch (e) { /* cross-origin parent */ }
+  addEventListener('pointerdown', () => { try { window.focus(); } catch (e) { /* ignore */ } });
+
+  // The loop re-arms itself first, so one bad frame can't freeze the game forever.
+  // Repeated identical errors are reported once.
+  const seen = new Set();
   let last = performance.now(), acc = 0;
   function frame(now) {
+    requestAnimationFrame(frame);
     acc += Math.min(0.1, (now - last) / 1000);
     last = now;
-    while (acc >= STEP) { G.Game.update(STEP); acc -= STEP; }
-    render();
-    requestAnimationFrame(frame);
+    try {
+      while (acc >= STEP) { G.Game.update(STEP); acc -= STEP; }
+      render();
+    } catch (err) {
+      acc = 0;
+      const k = String(err && err.message);
+      if (!seen.has(k)) { seen.add(k); console.error('[thunk] frame error:', err); }
+    }
   }
   requestAnimationFrame(frame);
 })();

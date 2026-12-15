@@ -62,11 +62,23 @@
     },
     drawPost(c, game) {
       if (game.flashT > 0) { c.fillStyle = `rgba(255,240,200,${game.flashT * 2})`; c.fillRect(0, 0, W, H); }
-      const vg = c.createRadialGradient(W / 2, H / 2, H * 0.4, W / 2, H / 2, H * 0.95);
-      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.45)');
-      c.fillStyle = vg; c.fillRect(0, 0, W, H);
+      c.drawImage(vignette(), 0, 0, W, H);
     },
   });
+
+  // vignette pre-rendered once per display scale
+  let vig = null;
+  function vignette() {
+    const s = (G.Main && G.Main.scale) || 1;
+    if (vig && vig.s === s) return vig.cv;
+    const cv = document.createElement('canvas'); cv.width = W * s; cv.height = H * s;
+    const g = cv.getContext('2d'); g.scale(s, s);
+    const vg = g.createRadialGradient(W / 2, H / 2, H * 0.4, W / 2, H / 2, H * 0.95);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.45)');
+    g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    vig = { s, cv };
+    return cv;
+  }
 
   // camera shake offset in logical px (main.js applies it to the world layer only)
   FX.shakeOffset = function (game) {

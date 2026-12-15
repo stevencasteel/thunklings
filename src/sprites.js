@@ -8,8 +8,8 @@
   const S = 'assets/sprites/';
   const LIST = {
     bg: 'assets/bg.webp', ledge: 'assets/ledge.webp', floor: 'assets/floor.webp', logo: 'assets/logo.webp',
-    p1_idle: S + 'p1_idle.webp', p1_run: S + 'p1_run.webp', p1_jump: S + 'p1_jump.webp', p1_dead: S + 'p1_dead.webp',
-    p2_idle: S + 'p2_idle.webp', p2_run: S + 'p2_run.webp', p2_jump: S + 'p2_jump.webp', p2_dead: S + 'p2_dead.webp',
+    p1_idle: S + 'p1_idle.webp', p1_run: S + 'p1_run.webp', p1_dead: S + 'p1_dead.webp',
+    p2_idle: S + 'p2_idle.webp', p2_run: S + 'p2_run.webp', p2_dead: S + 'p2_dead.webp',
     grub: S + 'grub.webp', quill: S + 'quill.webp', sting: S + 'sting.webp', mole: S + 'mole.webp',
     rime: S + 'rime.webp', bat: S + 'bat.webp', blob: S + 'blob.webp', wisp: S + 'wisp.webp',
     boss: S + 'boss.webp', log: S + 'log.webp', quake: S + 'quake.webp', coin: S + 'coin.webp', bubble: S + 'bubble.webp',
@@ -28,7 +28,11 @@
     boss: ['walk1', 'walk2', 'walk3', 'spit', 'leap', 'dazed'],
   };
   for (const [k, frames] of Object.entries(ANIM)) for (const f of frames) LIST[`${k}_${f}`] = `${S}anim/${k}_${f}.webp`;
-  const has = (k, f) => !!IMG[`${k}_${f}`];
+  // a frame set is only used once *every* frame of it has loaded (no half-animated actors,
+  // no undefined reference frames on slow connections)
+  const setReady = {};
+  const ready = (k) => setReady[k] || (setReady[k] = !!ANIM[k] && ANIM[k].every((f) => IMG[`${k}_${f}`]));
+  const has = (k, f) => !!IMG[`${k}_${f}`] && ready(k);
   const fr = (k, f) => IMG[`${k}_${f}`];
   const cycle = (k, base, n, phase) => { const f = `${base}${(Math.floor(phase) % n + n) % n + 1}`; return has(k, f) ? f : null; };
 
@@ -63,11 +67,21 @@
   const SPEC = { grub: 13, quill: 16, sting: 15, mole: 15, rime: 14, bat: 13, blob: 17, mini: 10 };
 
   // ------------------------------------------------------------- background
+  // painted plate + dim pre-composited once per display scale (one blit per frame)
+  let bgCache = null;
   A.drawBackground = function (c, fallback) {
     if (!IMG.bg) return c.drawImage(fallback, 0, 0, W, H);
-    c.drawImage(IMG.bg, 0, 0, W, H);
-    // push the painted plate back so actors read clearly
-    c.fillStyle = 'rgba(12,6,24,0.28)'; c.fillRect(0, 0, W, H);
+    const s = (G.Main && G.Main.scale) || 1;
+    if (!bgCache || bgCache.s !== s) {
+      const cv = document.createElement('canvas'); cv.width = W * s; cv.height = H * s;
+      const g = cv.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(IMG.bg, 0, 0, cv.width, cv.height);
+      // push the painted plate back so actors read clearly
+      g.fillStyle = 'rgba(12,6,24,0.28)'; g.fillRect(0, 0, cv.width, cv.height);
+      bgCache = { s, cv };
+    }
+    c.drawImage(bgCache.cv, 0, 0, W, H);
   };
 
   // ------------------------------------------------------------- ledges & floor
@@ -82,10 +96,30 @@
       return;
     }
     if (!IMG.ledge) return basePlatform(c, p, t, charges);
-    const im = IMG.ledge, dh = 14, k = im.height / dh, srcW = im.width;
+    // resting ledges are one cached blit; only bumped or frosted ledges are drawn tile by tile
+    const busy = p.bumps.length > 0 || p.ice.some((v) => v > 0);
+    if (!busy) {
+      const s = (G.Main && G.Main.scale) || 1;
+      let e = stripCache.get(p);
+      if (!e || e.s !== s) {
+        const cv = document.createElement('canvas'); cv.width = Math.ceil(p.w * s) + 2; cv.height = Math.ceil(LEDGE_H * s);
+        const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high';
+        g.scale(s, s); g.translate(-p.x, -(p.y - 3));
+        drawLedgeTiles(g, p, false);
+        stripCache.set(p, (e = { s, cv }));
+      }
+      c.drawImage(e.cv, p.x, p.y - 3, e.cv.width / s, e.cv.height / s);
+      return;
+    }
+    drawLedgeTiles(c, p, true);
+  };
+  const LEDGE_H = 14;
+  const stripCache = new WeakMap();
+  function drawLedgeTiles(c, p, live) {
+    const im = IMG.ledge, dh = LEDGE_H, k = im.height / dh, srcW = im.width;
     for (let i = 0; i < p.tiles; i++) {
       const tx = p.x + i * 8, w = Math.min(8, p.x + p.w - tx);
-      const off = p.offsetAt(tx + 4);
+      const off = live ? p.offsetAt(tx + 4) : 0;
       const sx = ((tx * k) % srcW + srcW) % srcW;
       const sw = Math.min(w * k, srcW - sx);
       c.drawImage(im, sx, 0, sw, im.height, tx, p.y - 3 + off, sw / k + 0.35, dh);
@@ -93,13 +127,13 @@
         const rest = w * k - sw;
         c.drawImage(im, 0, 0, rest, im.height, tx + sw / k, p.y - 3 + off, rest / k + 0.35, dh);
       }
-      if (p.ice[i] > 0) {
+      if (live && p.ice[i] > 0) {
         const a = Math.min(1, p.ice[i] / 2);
         c.fillStyle = `rgba(170,235,255,${0.8 * a})`; c.fillRect(tx, p.y - 2 + off, w, 4);
         c.fillStyle = `rgba(255,255,255,${0.9 * a})`; c.fillRect(tx + ((i * 3) % 5), p.y - 2 + off, 2, 1);
       }
     }
-  };
+  }
 
   const baseQuake = A.quakeStone;
   A.quakeStone = function (c, p, t, charges) {
@@ -140,6 +174,7 @@
       else if (moving) name = cycle(pre, 'run', 4, p.anim / 8);
       else name = (t + p.idx * 0.7) % 2.6 > 2.45 ? 'idle2' : (t % 1.2 < 0.6 ? 'idle1' : 'idle2');
       im = name && has(pre, name) ? fr(pre, name) : IMG[pre + '_dead'];
+      if (!im) return basePlayer(c, p, t);
       f = 21 / fr(pre, 'idle1').height;
       if (p.dead) f = 21 / IMG[pre + '_idle'].height;
     } else {

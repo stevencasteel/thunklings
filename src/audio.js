@@ -8,7 +8,7 @@
   const midi = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
   function init() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    if (ctx) { if (ctx.state !== 'running' && ctx.state !== 'closed' && !document.hidden) ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     ctx = new AC();
@@ -89,7 +89,7 @@
   const ARP_PAT = [0, 1, 2, 3, 2, 1, 2, 3];
 
   function schedule() {
-    if (!ctx || !musicMood) return;
+    if (!ctx || !musicMood || muted) return;
     const m = MOODS[musicMood];
     const tempo = m.tempo + (G.Game ? G.Game.musicBoost || 0 : 0);
     const stepDur = 60 / tempo / 4;
@@ -116,7 +116,11 @@
 
   G.Audio = {
     init,
-    sfx: new Proxy(sfx, { get: (o, k) => (...a) => { if (ctx && !muted && o[k]) o[k](...a); } }),
+    // guarded wrappers (no audio context yet / muted / unknown name are all silent no-ops)
+    sfx: (() => {
+      const wrap = {};
+      return new Proxy(sfx, { get: (o, k) => wrap[k] || (wrap[k] = (...a) => { if (ctx && !muted && o[k]) o[k](...a); }) });
+    })(),
     music(mood) { if (mood !== musicMood) { musicMood = mood; step = 0; } },
     // stop the scheduler + silence output while the page is hidden; resume on return
     suspend() { if (!ctx) return; if (timer) { clearInterval(timer); timer = null; } if (ctx.state === 'running') ctx.suspend(); },

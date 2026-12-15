@@ -64,6 +64,8 @@
   }
 
   // ------------------------------------------------------------------ Enemy
+  const HARMFUL = new Set(['walk', 'emerge', 'swoop', 'return', 'flyin', 'perch']);
+  const BONKABLE = new Set(['walk', 'emerge', 'dazed']);
   class Enemy {
     constructor(type, opts = {}) {
       const d = G.ENEMIES[type];
@@ -75,7 +77,7 @@
       });
     }
     get cx() { return this.x + this.w / 2; }
-    get harmful() { return ['walk', 'emerge', 'swoop', 'return', 'flyin', 'perch'].includes(this.state); }
+    get harmful() { return HARMFUL.has(this.state); }
     speed() {
       const g = G.Game;
       let s = this.def.speed * g.diff.speed * (1 + 0.28 * Math.min(3, this.tier + (this.angry ? 1 : 0))) * (1 + 0.15 * g.loop);
@@ -175,7 +177,7 @@
 
     canBonk(plat, x, r) {
       if (this.state === 'perch') return this.perch.p === plat && Math.abs(G.dxWrap(this.cx, x)) < r + this.w / 2;
-      if (!['walk', 'emerge', 'dazed'].includes(this.state)) return false;
+      if (!BONKABLE.has(this.state)) return false;
       return this.onGround && this.plat === plat && Math.abs(G.dxWrap(this.cx, x)) < r + this.w / 2;
     }
     daze() { this.setState('dazed'); this.dazeT = this.dazeTime(); this.vy = -170; this.vx = 0; this.onGround = false; this.frenzyKeep = this.frenzy; }

@@ -8,7 +8,8 @@
     { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], jump: ['KeyW', 'Space', 'KeyJ'] },
     { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], jump: ['ArrowUp', 'Enter', 'Numpad0', 'Slash'] },
   ];
-  const BLOCK = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space']);
+  // every bound key is kept from the browser (Firefox '/' quick-find, Space/arrow scrolling, ...)
+  const BLOCK = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'Slash', 'Enter', 'Numpad0', 'Backspace']);
 
   window.addEventListener('keydown', (e) => {
     if (BLOCK.has(e.code)) e.preventDefault();
@@ -36,7 +37,9 @@
         up: ay < -0.5 || b(12), down: ay > 0.5 || b(13),
         jump: b(0) || b(1), start: b(9), back: b(8),
       };
-      if (Object.values(pad[slot]).some(Boolean)) G.Audio && G.Audio.init();
+      // a pad press only unlocks audio once the page has had a real user gesture (autoplay policy)
+      const ua = navigator.userActivation;
+      if ((!ua || ua.hasBeenActive) && Object.keys(pad[slot]).some((k) => pad[slot][k] && !padPrev[slot][k])) G.Audio && G.Audio.init();
       slot++;
     }
     for (; slot < 2; slot++) { padPrev[slot] = pad[slot]; pad[slot] = {}; }
