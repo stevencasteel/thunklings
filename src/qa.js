@@ -104,7 +104,7 @@
   // ---------------------------------------------------------------- scenarios (shot list)
   const SCENARIOS = {
     '00_title': {
-      note: 'Title screen with menu, critter parade and heroes (attract mode).',
+      note: 'Title screen: logo, main menu (1 PLAYER selected), critter parade along the floor and the P1 hero bouncing (attract mode).',
       run() { step(3.2); },
     },
     '01_threat_card': {
@@ -112,38 +112,45 @@
       run() { const seen = allSeen(); delete seen.sting; begin(3, 1, { seen }); step(1.0); },
     },
     '02_wave_intro': {
-      note: 'Opening of wave 1: wave banner, first critter emerging from the top-left burrow, solo player on the floor.',
-      run() { begin(0, 1); stepUntil(() => G().Game.enemies.length > 0, 4); step(0.05); },
+      note: 'Opening of wave 1: wave banner fading out as the first critter crawls out of the top-left burrow; solo player on the floor.',
+      run() { begin(0, 1); stepUntil(() => G().Game.enemies.length > 0, 4); step(0.3); },
     },
     '03_combat_chain': {
-      note: '2-player co-op, late wave 10. P1 has just kicked a flipped critter that is bowling through others (chain combo); P2 is head-bumping the ledge under a critter; mixed enemy roster on all tiers.',
+      note: '2-player co-op, late wave 10. P1 has just kicked a flipped critter into another (chain combo x2, impact frame); at the same instant P2 head-bumps the low-left ledge right under a critter; mixed enemy roster on all tiers.',
       run() {
-        const g = begin(9, 2); god(true);
-        g.spawnQ = []; g.bannerT = 0; g.waveT = 20; g.coins = 23;
-        const [p1, p2] = g.players;
-        p1.score = 41210; p2.score = 39550;
-        const a = put('grub', 150, ledgeY.floor, { dir: 1 });
-        put('quill', 196, ledgeY.floor, { dir: -1, angry: true });
-        const c = put('blob', 236, ledgeY.floor, { dir: -1 });
-        put('grub', 64, ledgeY.low, { dir: 1, tier: 1 });
-        put('rime', 360, ledgeY.low, { dir: -1 });
-        put('sting', 420, ledgeY.mid, { dir: -1 });
-        put('mole', 210, ledgeY.mid, { dir: 1, tier: 2 });
-        put('quill', 90, ledgeY.top, { dir: 1 });
-        put('grub', 330, ledgeY.top, { dir: -1, tier: 3 });
-        const bat = put('bat', 400, ledgeY.top + 8);
-        bat.perch = { p: G().level.plats.find((p) => p.y === ledgeY.top && p.x > 200), x: 400 };
-        bat.state = 'perch'; bat.cool = 99;
-        for (let x = 330; x < 390; x += 8) { const pl = G().level.plats.find((p) => p.y === ledgeY.low && p.x > 200); pl.freeze(x); }
-        step(0.05);
-        a.daze(); c.daze(); step(0.45);
-        placePlayer(p1, 138, ledgeY.floor); p1.facing = 1;
-        placePlayer(p2, 64, ledgeY.floor); p2.facing = 1;
-        g.kick(p1, a);
-        stepUntil(() => g.hitstop <= 0, 0.3);
-        key('ArrowUp', true); step(0.03);
-        stepUntil(() => p1.combo >= 2, 0.6);
-        step(0.05); key('ArrowUp', false);
+        const setup = () => {
+          const g = begin(9, 2); god(true);
+          g.spawnQ = []; g.bannerT = 0; g.waveT = 20; g.coins = 23;
+          const [p1, p2] = g.players;
+          p1.score = 41210; p2.score = 39550;
+          const a = put('grub', 150, ledgeY.floor, { dir: 1 });
+          put('quill', 196, ledgeY.floor, { dir: -1, angry: true });
+          const c = put('blob', 236, ledgeY.floor, { dir: -1 });
+          const target = put('grub', 64, ledgeY.low, { dir: 1, tier: 1 });
+          put('rime', 360, ledgeY.low, { dir: -1 });
+          put('sting', 420, ledgeY.mid, { dir: -1 });
+          put('mole', 210, ledgeY.mid, { dir: 1, tier: 2 });
+          put('quill', 90, ledgeY.top, { dir: 1 });
+          put('grub', 330, ledgeY.top, { dir: -1, tier: 3 });
+          const bat = put('bat', 400, ledgeY.top + 8);
+          bat.perch = { p: G().level.plats.find((p) => p.y === ledgeY.top && p.x > 200), x: 400 };
+          bat.state = 'perch'; bat.cool = 99;
+          const low = G().level.plats.find((p) => p.y === ledgeY.low && p.x > 200);
+          for (let x = 330; x < 390; x += 8) low.freeze(x);
+          step(0.05);
+          a.daze(); c.daze(); step(0.45);
+          placePlayer(p1, 128, ledgeY.floor); p1.facing = 1;
+          placePlayer(p2, 40, ledgeY.floor); p2.facing = 1;
+          return { g, p1, p2, a, target };
+        };
+        const S = setup();
+        // P2 jumps first so its head-bump wave is near its peak when P1's chain link lands
+        S.p2.x = S.target.cx - S.p2.w / 2 + 6; key('ArrowUp', true);
+        S.p2.vy = G().PLAYER.jumpV; S.p2.onGround = false; S.p2.cut = false; S.p2.coyote = 0;
+        step(0.11);
+        S.g.kick(S.p1, S.a);
+        stepUntil(() => S.p1.combo >= 2, 0.6);
+        step(0.03); key('ArrowUp', false);
       },
     },
     '04_quake_impact': {
@@ -161,14 +168,17 @@
         key('KeyW', true);
         stepUntil(() => g.quake < 3, 0.6);
         key('KeyW', false);
-        step(0.06);
+        stepUntil(() => g.hitstop <= 0, 0.3);
+        step(0.09); // ledge bump waves at their peak
       },
     },
     '05_shop': {
-      note: "Between-wave shop (after the wave-3 bonus round) with 19 glimmers to spend.",
+      note: "Between-wave shop, reached through the real flow (bonus round ends -> clear -> shop), 19 glimmers to spend, cursor on SWIFT FEET.",
       run() {
-        const g = begin(2, 1); g.coins = 19; g.quake = 1; g.players[0].score = 22400;
-        g.openShop(); g.shopIdx = 3; step(0.5);
+        const g = begin(2, 1); g.players[0].score = 22400; g.quake = 1;
+        step(0.5); g.bonusT = 0;
+        stepUntil(() => g.state === 'shop', 5);
+        g.coins = 19; g.shopIdx = 3; step(0.6);
       },
     },
     '06_boss_leap': {
@@ -186,27 +196,28 @@
         stepUntil(() => g.boss.state !== 'leap' || g.boss.t > g.boss.leap.dur * 0.8, 2);
       },
     },
-    '07_boss_belly_hit': {
-      note: 'GORGEMAW cracked and flipped belly-up; P1 lands the damaging hit (impact frame shortly after the hit).',
+    '07_boss_flipped': {
+      note: 'GORGEMAW cracked and flipped belly-up on the floor (its vulnerable window, crack meter full); P1 is running in toward its belly a moment before the hit.',
       run() {
         const g = begin(11, 1); god(true);
-        g.players[0].score = 181400;
+        g.players[0].score = 181400; g.coins = 6;
         stepUntil(() => g.boss && g.boss.state === 'walk', 8);
-        placePlayer(g.players[0], 400, ledgeY.floor);
+        placePlayer(g.players[0], 420, ledgeY.floor);
         const b = g.boss;
         b.leap = { x0: b.x, y0: b.y, x1: 150, y1: G().FLOOR_Y - b.h, arc: 60, dur: 0.85, plat: G().level.floor, stomp: false };
         b.onGround = false; b.setState('leap');
-        stepUntil(() => b.state === 'walk', 2);
-        b.crackHit(99, g);
-        stepUntil(() => b.onGround && b.state === 'dazed', 1.5); step(0.3);
-        const p = g.players[0]; placePlayer(p, b.cx - 20, ledgeY.floor); p.facing = 1;
-        const hp = b.hp; p.x = b.x + 8;
-        stepUntil(() => b.hp < hp, 0.5);
-        step(0.24);
+        stepUntil(() => b.state === 'walk', 2.5);
+        put('grub', 400, ledgeY.low, { dir: -1 });
+        b.crackHit(G().Game.diff.crack, g);
+        stepUntil(() => b.onGround && b.state === 'dazed', 1.5); step(0.35);
+        const p = g.players[0]; placePlayer(p, 226, ledgeY.floor); p.facing = -1;
+        key('ArrowLeft', true);
+        stepUntil(() => p.x - (b.x + b.w) < 7, 0.6);
+        key('ArrowLeft', false);
       },
     },
     '08_boss_death': {
-      note: 'Killing blow: GORGEMAW in its death throes (dying state) mid-explosion.',
+      note: 'Killing blow landed: GORGEMAW in its death throes (dying state, ~0.6 s after the final hit).',
       run() {
         const g = begin(11, 1); god(true);
         g.players[0].score = 201900;
@@ -217,7 +228,7 @@
         stepUntil(() => b.onGround && b.state === 'dazed', 1.5); step(0.2);
         const p = g.players[0]; placePlayer(p, b.cx, b.y + b.h); p.x = b.x + 10; p.y = b.y + b.h - p.h;
         stepUntil(() => b.state === 'dying', 0.5);
-        step(1.4);
+        step(0.6);
       },
     },
     '09_victory': {
@@ -277,6 +288,7 @@
   // per-frame cost of the real game loop (2 fixed updates + 1 render ≈ one 60 Hz frame)
   function perf(frames = 240) {
     const up = [], rd = [];
+    for (let i = 0; i < 30; i++) { G().Game.update(STEP); G().Game.update(STEP); G().Main.render(); }
     for (let i = 0; i < frames; i++) {
       const a = performance.now();
       G().Game.update(STEP); G().Game.update(STEP);
