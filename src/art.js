@@ -13,15 +13,16 @@
   A.rr = rr;
 
   // tier tint: calm -> furious
+  // (red is reserved for danger telegraphs: tiers climb amber -> orange -> violet)
   const TIER = {
-    grub:  ['#7bbf4a', '#c9c43c', '#e8873a', '#e84a4a'],
-    quill: ['#8d6ad8', '#b06ad8', '#d85a9a', '#e84a4a'],
-    sting: ['#f2c84b', '#f2a33b', '#f2703b', '#e8404a'],
-    mole:  ['#9a8070', '#a9866a', '#c27650', '#d0503e'],
-    rime:  ['#8fe3ff', '#7fc8ff', '#a09cff', '#d08cff'],
-    bat:   ['#7a5ab8', '#9a4fb0', '#c0408f', '#e0405a'],
-    blob:  ['#5fd49a', '#a5d85a', '#e0a24a', '#e8505a'],
-    mini:  ['#5fd49a', '#a5d85a', '#e0a24a', '#e8505a'],
+    grub:  ['#7bbf4a', '#d8c23a', '#e8873a', '#b45ae8'],
+    quill: ['#8d6ad8', '#d8a83a', '#e88a3a', '#c04ae8'],
+    sting: ['#f2c84b', '#f2a33b', '#f2803b', '#c050e0'],
+    mole:  ['#9a8070', '#c9a24a', '#d08040', '#a850d8'],
+    rime:  ['#8fe3ff', '#d8d47a', '#e8a060', '#c08cff'],
+    bat:   ['#7a5ab8', '#c8a040', '#d88040', '#b040d8'],
+    blob:  ['#5fd49a', '#c8d85a', '#e0a24a', '#b458e8'],
+    mini:  ['#5fd49a', '#c8d85a', '#e0a24a', '#b458e8'],
   };
 
   // Draw fn at x, plus wrapped copies when straddling the screen edge.
@@ -282,7 +283,7 @@
     return (starCache[id] = cv);
   }
   A.starSprite = starSprite;
-  const STAR_COL = ['#ffe066', '#ffb03a', '#ff4a3a'];
+  const STAR_COL = ['#ffe066', '#fff0a8', '#ffffff']; // brighter (not redder) as the wake-up nears
   // Orbiting dizzy stars. o: { n, rx, ry, size (logical px), urgency 0..1 (wake-up warning), frac (time left 0..1) }
   A.stars = function (c, x, y, t, o = {}) {
     const n = o.n || 3, rx = o.rx || 8, ry = o.ry || 2.6, size = o.size || 4.6, u = o.urgency || 0;
@@ -292,7 +293,7 @@
       // countdown halo: the orbit ring itself drains as the wake-up nears
       c.save();
       c.lineWidth = 0.9; c.lineCap = 'round';
-      c.strokeStyle = u > 0.25 ? `rgba(255,${Math.round(150 - 110 * u)},60,${0.5 + 0.4 * u})` : 'rgba(255,240,190,0.45)';
+      c.strokeStyle = u > 0.25 ? `rgba(255,${Math.round(235 + 20 * u)},${Math.round(170 + 85 * u)},${0.5 + 0.4 * u})` : 'rgba(255,240,190,0.45)';
       c.beginPath(); c.ellipse(x, y, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, Math.min(1, o.frac))); c.stroke();
       c.restore();
     }
@@ -306,11 +307,11 @@
   };
 
   // classic "anger vein" mark for angry / frenzied critters
-  A.angerMark = function (c, x, y, t, s = 1) {
+  A.angerMark = function (c, x, y, t, s = 1, hue = '#ff9a2a') {
     const k = s * (1 + 0.18 * Math.abs(Math.sin(t * 9)));
     c.save(); c.translate(x, y); c.scale(k, k);
     c.lineCap = 'round';
-    for (const [w, col] of [[2.6, '#2a0608'], [1.3, '#ff4a3a']]) {
+    for (const [w, col] of [[2.6, '#2a0608'], [1.3, hue]]) {
       c.lineWidth = w; c.strokeStyle = col; c.beginPath();
       for (let i = 0; i < 4; i++) {
         const a = (i * Math.PI) / 2 + Math.PI / 4, cx = Math.cos(a) * 2.2, cy = Math.sin(a) * 2.2;
@@ -320,6 +321,45 @@
       c.stroke();
     }
     c.restore();
+  };
+
+  // Wake-up tell for a flipped critter in its last ~1.2 s (frac: time left 0..1): a white
+  // countdown ring that shrinks onto the critter while its arc drains, plus a flashing white "!"
+  // badge above it. White on a dark keyline: distinct from every tier hue and from danger red.
+  A.wakeTell = function (c, x, y, frac, t, size = 14) {
+    const f = Math.max(0, Math.min(1, frac)), u = 1 - f;
+    const r = size * 0.5 + 3 + 9 * f;
+    const beat = Math.floor(t * (8 + 8 * u)) % 2 === 0;
+    c.save();
+    c.lineCap = 'round';
+    // the full ring (faint) + the remaining-time arc (bright), both on a dark keyline
+    c.globalAlpha = 0.55 + 0.35 * u;
+    c.lineWidth = 3.2; c.strokeStyle = 'rgba(16,6,24,0.8)';
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = 1; c.strokeStyle = 'rgba(255,255,255,0.45)';
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.stroke();
+    c.globalAlpha = 1;
+    c.lineWidth = 1.9; c.strokeStyle = beat ? '#ffffff' : '#fff6c8';
+    c.beginPath(); c.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.03, f)); c.stroke();
+    // ticks closing in from outside
+    c.lineWidth = 1.4;
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2 + Math.PI / 4, r0 = r + 2.5, r1 = r + 5 - 1.5 * u;
+      c.beginPath(); c.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0); c.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1); c.stroke();
+    }
+    // flashing "!" badge
+    const bx = x, by = Math.max(24, y - r - 9 - Math.abs(Math.sin(t * 12)) * 1.5);
+    const sc = beat ? 1.08 : 0.94;
+    c.translate(bx, by); c.scale(sc, sc);
+    c.beginPath();
+    if (c.roundRect) c.roundRect(-4.2, -6.2, 8.4, 12.4, 3.2); else c.rect(-4.2, -6.2, 8.4, 12.4);
+    c.lineWidth = 2.4; c.strokeStyle = '#140818'; c.stroke();
+    c.fillStyle = beat ? '#ffffff' : '#ffe9a0'; c.fill();
+    c.fillStyle = '#140818';
+    c.beginPath(); c.moveTo(-1.4, -4.4); c.lineTo(1.4, -4.4); c.lineTo(0.75, 1.2); c.lineTo(-0.75, 1.2); c.closePath(); c.fill();
+    c.beginPath(); c.arc(0, 3.4, 1.25, 0, Math.PI * 2); c.fill();
+    c.restore();
+    if (beat) A.drawGlow(c, bx, by, 9, '255,255,235', 0.35);
   };
 
   // ---------------------------------------------------------- boss telegraphs (in-world)
@@ -386,27 +426,33 @@
     c.restore();
   };
 
-  // Crack meter: crackNeed pips floating above the boss (lit pips glow), shown while cracked or flipped.
+  // Crack meter: crackNeed pips floating above the boss, ALWAYS shown (even at 0/3): empty pips are
+  // hollow diamonds with a bright cream outline on a dark keyline, lit ones are solid amber and glow.
   A.bossPips = function (c, b, t) {
-    if (!b || b.dead || b.state === 'dying') return;
+    if (!b || b.dead || b.state === 'dying' || b.state === 'enter') return;
     const dz = b.state === 'dazed';
-    if (!(b.crack > 0) && !dz) return;
     const need = Math.max(1, Math.min(6, b.crackNeed || (G.Game && G.Game.diff && G.Game.diff.crack) || 3));
-    const lit = dz ? need : Math.min(need, b.crack);
-    const cx = b.x + b.w / 2, y = b.y - (dz ? 34 : 28);
-    const sp = 9, x0 = cx - ((need - 1) * sp) / 2;
+    const lit = dz ? need : Math.min(need, b.crack || 0);
+    let top = b.y - (dz ? 34 : 28);
+    const bt = b.state === 'leap' && A.bossTop ? A.bossTop(b) : null;
+    if (bt != null) top = Math.min(top, bt - 9); // clear of the stretched leap pose
+    const cx = b.x + b.w / 2, y = Math.max(22, top);
+    const sp = 11, x0 = cx - ((need - 1) * sp) / 2;
     const warn = dz && b.dazeT != null && b.dazeT < 1.2 && Math.floor(t * 10) % 2 === 0;
     c.save();
     c.lineJoin = 'round';
     for (let i = 0; i < need; i++) {
       const x = x0 + i * sp, on = i < lit;
       const pulse = on ? 1 + 0.12 * Math.sin(t * 10 + i) : 1;
-      if (on) A.drawGlow(c, x, y, 9 * pulse, dz ? '255,220,120' : '255,170,60', dz ? 0.9 : 0.7);
+      const hw = 3.9 * pulse, hh = 5 * pulse;
+      if (on) A.drawGlow(c, x, y, 11 * pulse, dz ? '255,220,120' : '255,170,60', dz ? 0.9 : 0.75);
       c.beginPath();
-      c.moveTo(x, y - 4.2 * pulse); c.lineTo(x + 3.2 * pulse, y); c.lineTo(x, y + 4.2 * pulse); c.lineTo(x - 3.2 * pulse, y); c.closePath();
-      c.lineWidth = 1.6; c.strokeStyle = '#1c0b14'; c.stroke();
-      c.fillStyle = on ? (warn ? '#ffffff' : dz ? '#ffe27a' : '#ffb347') : 'rgba(60,40,70,0.9)'; c.fill();
-      if (on) { c.fillStyle = 'rgba(255,255,255,0.8)'; c.fillRect(x - 1, y - 2.5, 1, 2); }
+      c.moveTo(x, y - hh); c.lineTo(x + hw, y); c.lineTo(x, y + hh); c.lineTo(x - hw, y); c.closePath();
+      c.lineWidth = 2.8; c.strokeStyle = '#140818'; c.stroke();
+      c.fillStyle = on ? (warn ? '#ffffff' : dz ? '#ffe27a' : '#ffb347') : 'rgba(34,18,44,0.82)'; c.fill();
+      c.lineWidth = 1.1; c.strokeStyle = on ? '#fff6d8' : '#ffe4b0'; c.stroke();
+      if (on) { c.fillStyle = 'rgba(255,255,255,0.85)'; c.fillRect(x - 1.2, y - 3, 1.1, 2.4); }
+      else { c.fillStyle = 'rgba(255,228,176,0.35)'; c.fillRect(x - 0.5, y - 1.6, 1, 3.2); }
     }
     c.restore();
   };
@@ -494,10 +540,12 @@
 
   // Co-op marker above each hero: a team-coloured down chevron with one or two dots (P1 / P2),
   // shapes rather than digits so it never reads as part of a score floater
-  A.playerTag = function (c, x, y, idx, rgb, t) {
-    const yy = y + Math.sin(t * 4 + idx * 1.7) * 0.7;
+  // ang: rotation (0 = pointing down at a hero below it; +-PI/2 when it sits beside the hero)
+  A.playerTag = function (c, x, y, idx, rgb, t, ang = 0) {
+    const bob = Math.sin(t * 4 + idx * 1.7) * 0.7;
     c.save();
-    c.translate(x, yy);
+    c.translate(x - Math.sin(ang) * bob, y + Math.cos(ang) * bob);
+    if (ang) c.rotate(ang);
     c.lineJoin = 'round'; c.lineCap = 'round';
     const chev = () => { c.beginPath(); c.moveTo(-4, -3.6); c.lineTo(0, 0); c.lineTo(4, -3.6); };
     chev(); c.lineWidth = 4; c.strokeStyle = '#1c0b14'; c.stroke();

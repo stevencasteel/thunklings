@@ -150,6 +150,66 @@
     gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.6, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gr; g.fillRect(0, 0, s, s);
   });
+  // painted comic impact star for kicks and chain links: irregular hot spikes with a dark painted
+  // outline, a golden inner star, white inner spikes and a white-hot core (drawn source-over so it
+  // reads bold over anything; the kicked critters are drawn on top of it)
+  const impactSpr = (col, v) => cached('i' + col + v, 256, 256, (g, s) => {
+    const r = s / 2;
+    let q = 23 + v * 977;
+    const R = () => { q = (q * 1103515245 + 12345) & 0x7fffffff; return q / 0x7fffffff; };
+    const n = 11, rot = -Math.PI / 2 + v * 0.29;
+    const star = (t0, t1, val, off) => {
+      g.beginPath();
+      for (let i = 0; i < n * 2; i++) {
+        const a = rot + off + (i / (n * 2)) * TAU + (R() - 0.5) * (i % 2 ? 0.1 : 0.22);
+        const rad = (i % 2 ? val * (0.9 + R() * 0.2) : t0 + (t1 - t0) * R()) * r;
+        const x = r + Math.cos(a) * rad, y = r + Math.sin(a) * rad;
+        if (i) g.lineTo(x, y); else g.moveTo(x, y);
+      }
+      g.closePath();
+    };
+    let gr = g.createRadialGradient(r, r, 0, r, r, r);
+    gr.addColorStop(0, rgba(col, 0.5)); gr.addColorStop(0.55, rgba(col, 0.14)); gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+    star(0.72, 0.94, 0.5, 0);
+    g.lineJoin = 'round'; g.lineWidth = 10; g.strokeStyle = '#2a0c1e'; g.stroke();
+    gr = g.createRadialGradient(r, r, 0, r, r, r * 0.94);
+    gr.addColorStop(0, '#fffbe6'); gr.addColorStop(0.32, mix(col, '#fff3b0', 0.6));
+    gr.addColorStop(0.62, col); gr.addColorStop(1, mix(col, '#80102a', 0.35));
+    g.fillStyle = gr; g.fill();
+    star(0.5, 0.64, 0.3, Math.PI / n);
+    g.fillStyle = mix(col, '#fff3b0', 0.72); g.fill();
+    star(0.3, 0.4, 0.17, 0);
+    g.fillStyle = '#ffffff'; g.fill();
+    gr = g.createRadialGradient(r, r, 0, r, r, r * 0.22);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.7, 'rgba(255,255,255,0.95)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  });
+  // faceted crystal chunk (boss knockout / death): dark outline, shaded left facet, lit right
+  // facet, bright cap facet and a white edge highlight. Three silhouettes.
+  const CHUNK_SH = [
+    [[0, -1], [0.5, -0.45], [0.46, 0.55], [0.08, 1], [-0.44, 0.66], [-0.52, -0.3]],
+    [[-0.1, -1], [0.56, -0.62], [0.6, 0.3], [0.12, 1], [-0.5, 0.5], [-0.42, -0.5]],
+    [[0.05, -1], [0.44, -0.2], [0.34, 0.82], [-0.2, 1], [-0.56, 0.3], [-0.36, -0.58]],
+  ];
+  // (pre-rotated in 16 steps: an axis-aligned blit is ~3x cheaper than a rotated one)
+  const CHUNK_ROT = 16;
+  const chunkSpr = (col, v, ai = 0) => cached('c' + col + v + '_' + ai, 72, 72, (g, s) => {
+    const c0 = s / 2, k = s * 0.42, sh = CHUNK_SH[v % CHUNK_SH.length];
+    if (ai) { g.translate(c0, c0); g.rotate((ai / CHUNK_ROT) * TAU); g.translate(-c0, -c0); }
+    const P = (i) => [c0 + sh[i][0] * k * 1.3, c0 + sh[i][1] * k];
+    const poly = (ids) => { g.beginPath(); ids.forEach((i, j) => { const p = Array.isArray(i) ? i : P(i); if (j) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); }); g.closePath(); };
+    const mid = [c0 + 0.03 * k, c0 + 0.08 * k], top = [c0 + 0.03 * k, c0 - 0.3 * k];
+    poly([0, 1, 2, 3, 4, 5]);
+    g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = '#1a0b24'; g.stroke();
+    g.fillStyle = col; g.fill();
+    poly([top, 1, 2, 3, mid]); g.fillStyle = mix(col, '#ffffff', 0.32); g.fill();
+    poly([top, 5, 4, 3, mid]); g.fillStyle = mix(col, '#1a0b24', 0.3); g.fill();
+    poly([0, 1, top, 5]); g.fillStyle = mix(col, '#ffffff', 0.68); g.fill();
+    g.lineCap = 'round'; g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 2.6;
+    const a = P(1), b = P(2);
+    g.beginPath(); g.moveTo(a[0] - 2, a[1] + 4); g.lineTo(b[0] - 3, b[1] - 6); g.stroke();
+  });
   // vertical light beam (horizontal falloff), stretched to any height
   const beamSpr = (col) => cached('m' + col, 64, 4, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, w, 0);
@@ -168,8 +228,12 @@
     [[0, 0.8], [1.6, 1], [3.0, 0.7], [4.4, 1]],
   ];
 
-  // particle kinds
-  const DOT = 0, SPARK = 1, STAR = 2, SHARD = 3, DUSTK = 4, CONF = 5;
+  // particle kinds (CHUNK: big outlined crystal chunk; COIN / GEM / CURL / CRING: celebration
+  // coins, gems, curling ribbons and sparkle rings)
+  const DOT = 0, SPARK = 1, STAR = 2, SHARD = 3, DUSTK = 4, CONF = 5, CHUNK = 6, COIN = 7, GEM = 8, CURL = 9, CRING = 10;
+  const CHUNK_COL = ['#4ee6cc', '#2fbfae', '#a77cf5', '#8a5ae0'];
+  const GEM_KEYS = ['gem_shield', 'gem_swift', 'gem_mega', 'gem_quake'];
+  const RIBBON = ['#ff7ab8', '#ffd166', '#5ef0d4', '#c77dff', '#ffb347', '#8fb8ff'];
 
   // ------------------------------------------------------------ camera state
   const cam = { x: 0, y: 0, vx: 0, vy: 0, dx: 0.7, dy: 0.7 };
@@ -195,6 +259,7 @@
     flashCol: '#fff0c8', flashX: W / 2, flashY: H / 2,
     celebT: 0, celebAcc: 0, dieAcc: 0, time: 0, _celebUI: null,
     phaseT: 0, phaseAcc: 0, phaseBeatN: 0, bossStepT: 0, stepSide: 0, sifts: [],
+    koT: 0, wind: null, windAcc: 0, windRing: 0, celAcc: [0, 0, 0, 0],
     _ovf: 0, _ko: new WeakSet(),
 
     init() {
@@ -206,6 +271,7 @@
       this.particles = []; this.puffs = []; this.rings = []; this.flashes = []; this.waves = []; this.embers = [];
       this.celebT = 0; this.celebAcc = 0; this.dieAcc = 0; this._celebUI = null;
       this.phaseT = 0; this.phaseAcc = 0; this.phaseBeatN = 0; this.bossStepT = 0; this.sifts = [];
+      this.koT = 0; this.wind = null; this.windAcc = 0; this.windRing = 0; this.celAcc = [0, 0, 0, 0];
       cam.x = cam.y = cam.vx = cam.vy = 0;
     },
     stats() {
@@ -216,6 +282,7 @@
         trails: kicked, dustWaves: this.waves.length, embers: this.embers.length,
         phaseFx: this.phaseT > 0 ? +this.phaseT.toFixed(1) : 0,
         confettiRain: this.celebT > 0 ? +this.celebT.toFixed(1) : 0,
+        koTint: this.koT > 0 ? +this.koT.toFixed(2) : 0,
       };
     },
 
@@ -256,12 +323,21 @@
         const p = ps[i];
         p.life -= dt;
         if (p.life <= 0) continue;
+        if (p.sw) {
+          // swirling in to a point along a flattened spiral (boss wind-up dust); the velocity is
+          // kept up to date so streaks still point along the motion
+          p.ang += p.om * dt; p.rad = Math.max(0.5, p.rad - p.rs * dt);
+          const nx = p.ox + Math.cos(p.ang) * p.rad, ny = p.oy + Math.sin(p.ang) * p.rad * p.sy;
+          p.vx = (nx - p.x) / dt; p.vy = (ny - p.y) / dt; p.x = nx; p.y = ny;
+          ps[j++] = p;
+          continue;
+        }
         const py = p.y;
         p.vy += p.g * dt;
         if (p.dr) { const f = Math.max(0, 1 - p.dr * dt); p.vx *= f; p.vy *= f; }
-        if (p.k === CONF) {
+        if (p.vt) p.vy = Math.min(p.vy, p.vt);
+        if (p.k === CONF || p.k === CURL) {
           p.ph += p.vr * dt;
-          p.vy = Math.min(p.vy, p.vt);
           p.x += (p.vx + Math.sin(p.ph * 0.5) * 18) * dt;
         } else p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -277,7 +353,7 @@
             }
           }
         }
-        if (p.k === CONF && p.y > H + 8) continue;
+        if (p.cel && p.y > H + 12) continue;
         ps[j++] = p;
       }
       ps.length = j;
@@ -286,6 +362,10 @@
       if (this.puffs.length && this.puffs[0].t >= 0.6) this.puffs = this.puffs.filter((f) => f.t < 0.6);
       compact(this.rings, dt);
       compact(this.flashes, dt);
+      // a kick star rides over the actors only for its impact moment; its slow fade (which keeps
+      // the previous chain links visible next to the newest one) drops behind every actor
+      for (const f of this.flashes) if (f.kind === 'impact' && f.layer === 1 && f.t > 0.12) f.layer = 3;
+      if (this.koT > 0) this.koT = Math.max(0, this.koT - dt);
 
       // travelling dust waves (boss stomps, rock shatters): spawn puffs at the moving front
       const wv = this.waves;
@@ -316,12 +396,22 @@
       const g = G.Game;
       if (this.celebT > 0) {
         this.celebT -= dt;
-        this.celebAcc += dt * 34;
-        while (this.celebAcc >= 1) { this.celebAcc--; confetti(rr(-10, W + 10), rr(-24, -6), rr(-20, 20), rr(20, 60)); }
-        if (rnd() < dt * 10) {
+        // on the results screen most of it falls where the tablet leaves the screen open
+        const vic = g && g.state === 'victory';
+        this.celebAcc += dt * (vic ? 20 : 25);
+        while (this.celebAcc >= 1) { this.celebAcc--; confetti(vic && rnd() < 0.8 ? sideX() : rr(-10, W + 10), rr(-24, -6), rr(-20, 20), rr(20, 60)); }
+        if (rnd() < dt * 9) {
           const p = part(STAR, rr(10, W - 10), -6, rr(-8, 8), rr(22, 46), rr(4, 6), rr(2.2, 3.6), pick(['#fff3b0', '#ffd166', '#5ef0d4', '#ff9ad8']));
-          p.vr = rr(-2, 2); p.tw = 1;
+          p.vr = rr(-2, 2); p.tw = 1; p.cel = 1;
         }
+        // a shower of spinning glimmer coins, tumbling gems and curling ribbons (mostly down the
+        // side columns, which the results tablet leaves open), and sparkle bursts popping there
+        const A = this.celAcc;
+        A[0] += dt * 3.2; A[1] += dt * 1.6; A[2] += dt * 2.8; A[3] += dt * 2.6;
+        while (A[0] >= 1) { A[0]--; coin(sideX(), rr(-20, -8), rr(-10, 10), rr(10, 40)); }
+        while (A[1] >= 1) { A[1]--; gem(sideX(), rr(-20, -8), rr(-12, 12), rr(10, 30)); }
+        while (A[2] >= 1) { A[2]--; ribbon(rnd() < 0.7 ? sideX() : rr(0, W), rr(-30, -10), rr(-14, 14), rr(10, 40)); }
+        while (A[3] >= 1) { A[3]--; sparkleBurst(sideX(), rr(HUD_Y + 22, H - 26)); }
       }
       const b = g && g.boss;
       if (b && b.state === 'dying') {
@@ -340,6 +430,8 @@
             p.g = -20; p.dr = 1.5; p.a = 0.35; p.grow = 1;
           }
         }
+      } else if (b && b.state === 'windup') {
+        windupFx(b, dt);
       } else if (b && !b.dead && b.state === 'walk' && b.onGround) {
         // heavy footfalls: a puff under alternating feet
         this.bossStepT -= dt * (b.charging ? 2.2 : 1);
@@ -354,8 +446,12 @@
         }
       }
 
+      // the cracks a wind-up left in the ledge cool off after the leap
+      const wd = this.wind;
+      if (wd && (!b || b !== wd.b || b.state !== 'windup')) { wd.out += dt; if (wd.out > 0.7) this.wind = null; }
+
       // phase change: the ceiling sheds dust, pebbles and the odd chunk for a couple of seconds,
-      // and the arena thumps like a heartbeat
+      // and the arena thumps like a heartbeat (all of it starts below the HUD band)
       if (this.phaseT <= 0 && this.sifts.length) this.sifts = [];
       if (this.phaseT > 0) {
         this.phaseT -= dt;
@@ -369,9 +465,9 @@
           while (sf.acc >= 1) {
             sf.acc--;
             if (rnd() < 0.78) {
-              const p = part(DUSTK, sf.x + rr(-2.5, 2.5), rr(4, 12), rr(-4, 4), rr(50, 100), rr(1.1, 1.7), rr(1.5, 2.6), pick(TRICKLE));
+              const p = part(DUSTK, sf.x + rr(-2.5, 2.5), rr(HUD_Y + 3, HUD_Y + 10), rr(-4, 4), rr(50, 100), rr(1.1, 1.7), rr(1.5, 2.6), pick(TRICKLE));
               p.g = 110; p.dr = 0.4; p.a = 0.62; p.grow = 0.6;
-            } else shards(sf.x + rr(-3, 3), rr(4, 10), 1, ROCK, 10, 40, 0.8, 1.5, { up: false, g: 500, life: 1.8 });
+            } else shards(sf.x + rr(-3, 3), rr(HUD_Y + 2, HUD_Y + 8), 1, ROCK, 10, 40, 0.8, 1.5, { up: false, g: 500, life: 1.8 });
           }
         }
         // ... while dust and pebbles rain all along it
@@ -380,10 +476,10 @@
           this.phaseAcc--;
           const x = rr(4, W - 4), r = rnd();
           if (r < 0.55) {
-            const p = part(DUSTK, x, rr(2, 14), rr(-8, 8), rr(16, 50), rr(0.9, 1.4), rr(1.6, 3), pick(CEIL_DUST));
+            const p = part(DUSTK, x, rr(HUD_Y + 3, HUD_Y + 12), rr(-8, 8), rr(16, 50), rr(0.9, 1.4), rr(1.6, 3), pick(CEIL_DUST));
             p.g = 70; p.dr = 0.6; p.a = 0.5; p.grow = 0.7;
-          } else if (r < 0.92) shards(x, rr(4, 12), 1, ROCK, 5, 30, 0.9, 1.6, { up: false, g: 520, life: 1.7 });
-          else shards(x, 8, 1, ROCK, 10, 40, 2.2, 3, { up: false, g: 560, life: 1.9 });
+          } else if (r < 0.92) shards(x, rr(HUD_Y + 2, HUD_Y + 10), 1, ROCK, 5, 30, 0.9, 1.6, { up: false, g: 520, life: 1.7 });
+          else shards(x, HUD_Y + 5, 1, ROCK, 10, 40, 2.2, 3, { up: false, g: 560, life: 1.9 });
         }
       }
 
@@ -495,6 +591,8 @@
     drawUnder(c, game) {
       const sq = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low';
       const t = game.t;
+      // ground cracks under a winding-up boss
+      if (this.wind) windCracks(c, this.wind, t);
       c.globalCompositeOperation = 'lighter';
       for (const e of game.enemies) {
         // a flipped critter about to wake pulses red; the frenzied last critter smoulders
@@ -519,6 +617,8 @@
         KQ.length = 0;
         c.globalCompositeOperation = 'lighter';
       }
+      // the fading stars of earlier kick links sit over the smears but behind every actor
+      drawFlashes(c, this.flashes, 3);
       drawFlashes(c, this.flashes, 0);
       drawRings(c, this.rings, 0);
       const b = game.boss;
@@ -557,10 +657,11 @@
       const sq = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low';
       const t = G.Game ? G.Game.t : 0;
       const onTop = this.celebOnTop();
-      let conf = false, chunky = false;
+      let cel = false, chunky = false, nch = 0;
       // pass 1: solid stuff (dust individually, debris batched by colour)
       for (let i = 0; i < ps.length; i++) {
         const p = ps[i];
+        if (p.cel) { if (!onTop) cel = true; continue; }
         const k = p.life / p.max;
         if (p.k === DUSTK) {
           const r = p.s * (1 + (1 - k) * p.grow);
@@ -570,7 +671,7 @@
           bucket(B1, p.col, p);
           if (p.s >= 1.8) bucket(B2, p.hl, p);
           if (p.s >= 2.3) chunky = true;
-        } else if (p.k === CONF && !onTop) conf = true;
+        } else if (p.k === CHUNK) CH[nch++] = p;
       }
       c.globalAlpha = 1;
       fillBuckets(c, B1, polyPath);
@@ -582,11 +683,12 @@
       }
       c.globalAlpha = 0.85;
       fillBuckets(c, B2, facetPath);
-      if (conf) drawConfetti(c, ps);
+      if (nch) drawChunks(c, nch);
       // pass 2: light (glow dots, sparkles, crystal glints individually; sparks batched)
       c.globalCompositeOperation = 'lighter';
       for (let i = 0; i < ps.length; i++) {
         const p = ps[i];
+        if (p.cel) continue;
         const k = p.life / p.max;
         if (p.k === DOT) {
           const r = p.s * 2.4 * (0.35 + 0.65 * k);
@@ -597,18 +699,18 @@
           const w = Math.max(0.5, Math.round(p.s * (0.35 + 0.65 * k) * 2) / 2);
           bucket(B3, p.col + '|' + w, p);
         } else if (p.k === STAR) {
-          if (p.tw && (onTop || p.y < HUD_Y + 2)) continue;
           let a = Math.min(1, k * 2.5);
           if (p.tw) a *= 0.55 + 0.45 * Math.sin(t * 14 + p.ph);
           const r = p.s * (p.tw ? 1 : 0.5 + 0.5 * Math.sqrt(k));
           c.globalAlpha = a;
           c.drawImage(p.im, p.x - r, p.y - r, r * 2, r * 2);
-        } else if (p.k === SHARD && p.glint) {
+        } else if ((p.k === SHARD || p.k === CHUNK) && p.glint) {
           const tw = Math.sin(t * 9 + p.ph);
-          if (tw > 0.55) {
-            c.globalAlpha = (tw - 0.55) * 2.2 * Math.min(1, k * 3);
-            const r = p.s * 1.7;
-            c.drawImage(starSpr('#e6fffb'), p.x - r, p.y - r, r * 2, r * 2);
+          if (tw > (p.k === CHUNK ? 0.2 : 0.55)) {
+            c.globalAlpha = Math.min(1, (tw - 0.2) * 1.6) * Math.min(1, k * 3);
+            const r = p.k === CHUNK ? p.s * 0.62 : p.s * 1.7;
+            const gx = p.k === CHUNK ? p.x + Math.cos(p.rot - 1.9) * p.s * 0.6 : p.x, gy = p.k === CHUNK ? p.y + Math.sin(p.rot - 1.9) * p.s * 0.6 : p.y;
+            c.drawImage(starSpr('#e6fffb'), gx - r, gy - r, r * 2, r * 2);
           }
         }
       }
@@ -627,30 +729,25 @@
         if (w >= 1.5) { c.globalAlpha = 0.75; c.strokeStyle = '#ffffff'; c.lineWidth = w * 0.4; c.stroke(); }
         arr.length = 0;
       }
-      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.lineCap = 'butt'; c.imageSmoothingQuality = sq;
+      c.globalAlpha = 1; c.lineCap = 'butt';
+      if (cel) drawCel(c, ps, t);
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.imageSmoothingQuality = sq;
     },
 
     // Celebration layer for the end screen: ui.js calls this every victory frame right after its
-    // shade and BEFORE the HUD and the results tablet, so confetti falls behind both (and is clipped
-    // out of the top HUD band). During victory (or while this is being called) drawParticles leaves
-    // confetti and glimmers to it, so they are never drawn twice; otherwise they stay in the world.
+    // shade and BEFORE the HUD and the results tablet, so confetti, ribbons, coins, gems and
+    // sparkle bursts fall behind both (and are clipped out of the top HUD band). During victory
+    // (or while this is being called) drawParticles leaves them to it, so they are never drawn
+    // twice; otherwise they stay in the world.
     drawCelebration(c) {
       const g = G.Game, t = g ? g.t : 0;
       this._celebUI = t;
       const ps = this.particles;
       let any = false;
-      for (let i = 0; i < ps.length && !any; i++) if (ps[i].k === CONF) any = true;
-      if (!any && this.celebT <= 0) return;
+      for (let i = 0; i < ps.length && !any; i++) if (ps[i].cel) any = true;
+      if (!any) return;
       const sq = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low';
-      c.globalAlpha = 1;
-      if (any) drawConfetti(c, ps);
-      c.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < ps.length; i++) {
-        const p = ps[i];
-        if (p.k !== STAR || !p.tw || p.y < HUD_Y + 2) continue;
-        c.globalAlpha = Math.min(1, (p.life / p.max) * 2.5) * (0.55 + 0.45 * Math.sin(t * 14 + p.ph));
-        c.drawImage(p.im, p.x - p.s, p.y - p.s, p.s * 2, p.s * 2);
-      }
+      drawCel(c, ps, t);
       c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.imageSmoothingQuality = sq;
     },
     celebOnTop() { const g = G.Game; return !!g && (g.state === 'victory' || (this._celebUI != null && g.t - this._celebUI < 0.1 && g.t >= this._celebUI)); },
@@ -689,6 +786,13 @@
       } else if (this.flashCol !== '#fff0c8') { this.flashCol = '#fff0c8'; this.flashX = W / 2; this.flashY = H / 2; }
       // (skipped when the world layer bakes the same vignette into its cached background)
       if (!(G.Art && G.Art.vignetteBaked)) c.drawImage(vignette(0), -12, -12, W + 24, H + 24);
+      // knockout: a light golden wash over the whole arena (a plain fill: a full-screen image
+      // blit costs ~3x as much); it holds through the freeze-frame, then ebbs
+      if (this.koT > 0) {
+        c.globalAlpha = 0.15 * Math.pow(this.koT / KO_TINT, 1.1);
+        c.fillStyle = '#ffc65a'; c.fillRect(-12, -12, W + 24, H + 24);
+        c.globalAlpha = 1;
+      }
       // phase change: the arena "breathes" in red on every heartbeat thump
       if (this.phaseT > 0) {
         const el = PHASE_DUR - this.phaseT;
@@ -707,8 +811,9 @@
   const GHOST_T = [0.035, 0.07, 0.105];
   const GHOST_A = [0.34, 0.2, 0.1];
   const PHASE_DUR = 2.6, BEAT_HZ = 1.5;
+  const KO_TINT = 0.95; // the knockout's golden screen tint (world seconds; holds through its freeze)
   // where a hanging stalactite's crack is: its own top edge (it hangs just under the HUD plates)
-  const crackY = (d) => (d && d.state === 'warn' && d.y > 4 ? d.y : 20);
+  const crackY = (d) => Math.max(HUD_Y + 5, d && d.state === 'warn' ? d.y : 0);
   const kickAt = new WeakMap();
   const chainedK = new WeakSet();
   const launchY = new WeakMap();
@@ -730,6 +835,7 @@
     const p = {
       k, x, y, vx, vy, g: 0, dr: 0, life, max: life, s, col, im: null, rot: 0, vr: 0, a: 1,
       bn: 0, ph: rnd() * TAU, shape: null, hl: null, glint: 0, tw: 0, grow: 0, len: 12, vt: 0,
+      cel: 0, pop: 0, sw: 0, ox: 0, oy: 0, ang: 0, rad: 0, rs: 0, om: 0, sy: 1, v: 0,
     };
     if (k === DOT || k === SPARK) p.im = glowSpr(col);
     else if (k === STAR) p.im = starSpr(col);
@@ -778,8 +884,58 @@
   function confetti(x, y, vx, vy, life) {
     const col = pick(CONFETTI);
     const p = part(CONF, x, y, vx, vy, life || rr(6, 8), rr(2.2, 3.4), col);
-    p.hl = mix(col, '#000000', 0.35); p.g = 90; p.dr = 0.6; p.vt = rr(34, 58); p.rot = rnd() * TAU; p.vr = rr(4, 9);
+    p.hl = mix(col, '#000000', 0.35); p.g = 90; p.dr = 0.6; p.vt = rr(34, 58); p.rot = rnd() * TAU; p.vr = rr(4, 9); p.cel = 1;
     return p;
+  }
+  // celebration pieces: x mostly where the results tablet leaves the screen open (ui.js may
+  // publish its rect as G.UI.victoryRect; otherwise the current layout: tablet on the right)
+  function sideX() {
+    const r = (G.UI && G.UI.victoryRect) || { x: W - 278, w: 252 };
+    const l = Math.max(0, r.x - 10), rt = Math.max(0, W - (r.x + r.w) - 10);
+    const u = rnd() * (l + rt);
+    return u < l ? 5 + u : r.x + r.w + 5 + (u - l);
+  }
+  function coin(x, y, vx, vy) {
+    const p = part(COIN, x, y, vx, vy, rr(6, 8), rr(3.6, 4.6), '#ffd34a');
+    p.g = 140; p.dr = 0.4; p.vt = rr(62, 84); p.rot = rnd() * TAU; p.vr = rr(5, 9) * (rnd() < 0.5 ? -1 : 1); p.cel = 1;
+    return p;
+  }
+  function gem(x, y, vx, vy) {
+    const key = pick(GEM_KEYS), im = G.IMG && G.IMG[key];
+    const p = part(GEM, x, y, vx, vy, rr(6, 8), rr(4.2, 5.4), '#c77dff');
+    p.im = im || chunkSpr(pick(CHUNK_COL), (rnd() * 3) | 0);
+    p.g = 120; p.dr = 0.4; p.vt = rr(50, 70); p.rot = rr(-0.6, 0.6); p.vr = rr(-2.6, 2.6); p.cel = 1;
+    return p;
+  }
+  function ribbon(x, y, vx, vy) {
+    const p = part(CURL, x, y, vx, vy, rr(6, 9), rr(13, 21), pick(RIBBON));
+    p.g = 80; p.dr = 0.6; p.vt = rr(30, 46); p.ang = rr(-0.5, 0.5); p.vr = rr(3, 6); p.cel = 1;
+    return p;
+  }
+  // a sparkle burst: a big popping 4-point star, a ring and a spray of small stars
+  function sparkleBurst(x, y) {
+    const col = pick(['#fff3b0', '#ffd166', '#5ef0d4', '#ff9ad8', '#c9a8ff']);
+    let p = part(STAR, x, y, 0, 0, rr(0.5, 0.7), rr(8, 11), '#fff6d8');
+    p.pop = 1; p.cel = 1;
+    p = part(CRING, x, y, 0, 0, 0.5, rr(16, 24), col);
+    p.cel = 1;
+    const n = 5 + ((rnd() * 3) | 0), a0 = rnd() * TAU;
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i / n) * TAU + rr(-0.2, 0.2), sp = rr(40, 90);
+      p = part(STAR, x + Math.cos(a) * 4, y + Math.sin(a) * 4, Math.cos(a) * sp, Math.sin(a) * sp, rr(0.5, 0.8), rr(2.4, 3.6), rnd() < 0.5 ? col : '#ffffff');
+      p.dr = 3; p.g = 30; p.cel = 1;
+    }
+  }
+  // big faceted crystal chunks thrown outward from (x, y), evenly around a fan with jitter
+  function chunks(x, y, n, s0, s1, sp0, sp1, o = {}) {
+    const a0 = o.a0 != null ? o.a0 : -Math.PI / 2, spread = o.spread != null ? o.spread : Math.PI;
+    for (let i = 0; i < n; i++) {
+      const a = a0 + ((i + 0.5) / n - 0.5) * 2 * spread + rr(-0.18, 0.18), sp = rr(sp0, sp1), d = (o.pre || 0) * rr(0.75, 1);
+      const col = CHUNK_COL[i % CHUNK_COL.length];
+      const p = part(CHUNK, x + Math.cos(a) * d, y + Math.sin(a) * d * 0.8, Math.cos(a) * sp, Math.sin(a) * sp - (o.lift || 0), rr(1.1, 1.5), rr(s0, s1), col);
+      p.v = i % 3; p.im = chunkSpr(col, p.v);
+      p.g = o.g || 430; p.bn = 1; p.rot = rnd() * TAU; p.vr = rr(7, 13) * (rnd() < 0.5 ? -1 : 1); p.glint = 1;
+    }
   }
   function dustBurst(x, y, n, col, spd, o = {}) {
     for (let i = 0; i < n; i++) {
@@ -794,11 +950,11 @@
   const layerOf = (o) => (o && o.under ? 0 : o && o.kick ? 1 : 2);
   function ring(x, y, r0, r1, dur, col, w, o) {
     if (FX.rings.length >= RING_CAP) FX.rings.shift();
-    FX.rings.push({ x, y, r0, r1, t: o && o.delay ? -o.delay : 0, dur, col, w, sy: (o && o.sy) || 1, ain: !!(o && o.ain), soft: !(o && o.hard), layer: layerOf(o) });
+    FX.rings.push({ x, y, r0, r1, t: o && o.delay ? -o.delay : 0, dur, col, w, sy: (o && o.sy) || 1, ain: !!(o && o.ain), soft: !(o && o.hard), layer: layerOf(o), half: (o && o.half) || 0 });
   }
   function flash(kind, x, y, r, dur, col, o) {
     if (FX.flashes.length >= FLASH_CAP) FX.flashes.shift();
-    const f = { kind, x, y, r, dur, col, t: o && o.delay ? -o.delay : 0, rot: o && o.rot != null ? o.rot : rnd() * TAU, spin: (rnd() - 0.5) * 0.8, a: (o && o.a) || 1, r2: (o && o.r2) || 0, layer: layerOf(o) };
+    const f = { kind, x, y, r, dur, col, t: o && o.delay ? -o.delay : 0, rot: o && o.rot != null ? o.rot : rnd() * TAU, spin: (rnd() - 0.5) * 0.8, a: (o && o.a) || 1, r2: (o && o.r2) || 0, layer: layerOf(o), v: 0, pips: 0 };
     if (kind === 'rays') {
       f.n = (o && o.n) || 12; f.wd = (o && o.wd) || 2.5; f.ri = (o && o.ri) || r * 0.08;
       f.len = Array.from({ length: f.n }, () => rr(0.55, 1));
@@ -843,17 +999,120 @@
       c.fill(); arr.length = 0;
     }
   }
-  // confetti batched by colour, clipped out of the top HUD band
-  function drawConfetti(c, ps) {
+  // The celebration (confetti, curling ribbons, spinning glimmer coins, tumbling gems, sparkle
+  // bursts), clipped out of the top HUD band. Paper and ribbons are batched by colour.
+  function drawCel(c, ps, t) {
+    const m = c.getTransform();
+    c.save();
+    c.beginPath(); c.rect(-12, HUD_Y, W + 24, H + 12 - HUD_Y); c.clip();
+    c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+    // ribbons: a fat colour stroke and a thin light edge along the curl
+    for (let i = 0; i < ps.length; i++) { const p = ps[i]; if (p.k === CURL && p.y > HUD_Y - 26) bucket(B1, p.col, p); }
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    for (const [col, arr] of B1) {
+      if (!arr.length) continue;
+      c.beginPath();
+      for (const p of arr) ribbonPath(c, p);
+      c.globalAlpha = 1; c.strokeStyle = col; c.lineWidth = 2; c.stroke();
+      arr.length = 0;
+    }
+    c.lineCap = 'butt'; c.lineJoin = 'miter'; c.globalAlpha = 1;
     for (let i = 0; i < ps.length; i++) {
       const p = ps[i];
       if (p.k === CONF && p.y > HUD_Y - 4) bucket(B1, Math.cos(p.ph) > 0 ? p.col : p.hl, p);
     }
-    c.save();
-    c.beginPath(); c.rect(-12, HUD_Y, W + 24, H + 12 - HUD_Y); c.clip();
-    c.globalAlpha = 1;
     fillBuckets(c, B1, confPath);
+    // coins spin (squashed across) and gems tumble; both are solid painted sprites
+    const coinIm = G.IMG && G.IMG.coin;
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i];
+      if (p.k !== COIN && p.k !== GEM) continue;
+      if (p.y < HUD_Y - 12) continue;
+      const fade = Math.min(1, (p.life / p.max) * 4);
+      c.globalAlpha = fade;
+      c.translate(p.x, p.y);
+      if (p.k === COIN) {
+        let sx = Math.cos(p.rot);
+        if (Math.abs(sx) < 0.14) sx = sx < 0 ? -0.14 : 0.14;
+        c.scale(sx, 1);
+        if (coinIm) c.drawImage(coinIm, -p.s, -p.s, p.s * 2, p.s * 2);
+        else { c.fillStyle = '#ffd34a'; c.beginPath(); c.arc(0, 0, p.s, 0, TAU); c.fill(); c.strokeStyle = '#7a4a10'; c.lineWidth = 0.7; c.stroke(); }
+      } else {
+        c.rotate(p.rot);
+        const im = p.im, h = p.s * 2, w = im ? (h * im.width) / im.height : h;
+        if (im) c.drawImage(im, -w / 2, -h / 2, w, h);
+      }
+      c.setTransform(m);
+    }
+    // light: twinkling and popping 4-point stars, gem and coin glints, sparkle rings
+    c.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i];
+      if (!p.cel) continue;
+      const k = p.life / p.max;
+      if (p.k === STAR) {
+        let a, r;
+        if (p.tw) { a = Math.min(1, k * 2.5) * (0.55 + 0.45 * Math.sin(t * 14 + p.ph)); r = p.s; }
+        else if (p.pop) { const u = Math.sin(Math.PI * Math.min(1, (1 - k) * 1.25)); a = 1; r = p.s * (0.25 + 0.75 * u); }
+        else { a = Math.min(1, k * 2.5); r = p.s * (0.5 + 0.5 * Math.sqrt(k)); }
+        c.globalAlpha = a;
+        c.drawImage(p.im, p.x - r, p.y - r, r * 2, r * 2);
+      } else if (p.k === COIN || p.k === GEM) {
+        const tw = p.k === COIN ? Math.abs(Math.cos(p.rot)) - 0.82 : Math.sin(t * 7 + p.ph) - 0.6;
+        if (tw > 0) {
+          c.globalAlpha = Math.min(1, tw * 5) * Math.min(1, k * 4);
+          const r = p.s * 1.25, gx = p.x - p.s * 0.35, gy = p.y - p.s * 0.4;
+          c.drawImage(starSpr('#fff6d0'), gx - r, gy - r, r * 2, r * 2);
+        }
+      }
+    }
+    c.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i];
+      if (p.k !== CRING) continue;
+      const k = 1 - p.life / p.max, rad = 2 + (p.s - 2) * ease(k);
+      c.globalAlpha = Math.pow(1 - k, 1.2) * 0.9;
+      c.strokeStyle = p.col; c.lineWidth = 1.6 * (1 - 0.6 * k);
+      c.beginPath(); c.arc(p.x, p.y, rad, 0, TAU); c.stroke();
+    }
     c.restore();
+  }
+  // a curling ribbon: its head leads the fall, the tail trails above it and curls
+  function ribbonPath(c, p) {
+    const tilt = p.ang + 0.4 * Math.sin(p.ph * 0.3);
+    const L = p.s, n = 5, ax = Math.sin(tilt), ay = -Math.cos(tilt), amp = 2.6;
+    let px = p.x, py = p.y;
+    c.moveTo(px, py);
+    for (let i = 1; i <= n; i++) {
+      const u = i / n, o = Math.sin(p.ph * 1.4 + i * 1.4) * amp * (0.35 + 0.65 * u);
+      const x = p.x + ax * L * u - ay * o, y = p.y + ay * L * u + ax * o;
+      c.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2);
+      px = x; py = y;
+    }
+    c.lineTo(px, py);
+  }
+  // big outlined crystal chunks: a faint motion streak, then the spinning sprite
+  const CH = [];
+  function drawChunks(c, n) {
+    c.globalCompositeOperation = 'source-over';
+    c.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      const p = CH[i], sp = Math.hypot(p.vx, p.vy);
+      if (sp < 50) continue;
+      const l = Math.min(16, sp * 0.06) / sp;
+      c.globalAlpha = 0.3 * Math.min(1, (p.life / p.max) * 3);
+      c.strokeStyle = p.col; c.lineWidth = p.s * 0.9;
+      c.beginPath(); c.moveTo(p.x - p.vx * l, p.y - p.vy * l); c.lineTo(p.x, p.y); c.stroke();
+    }
+    c.lineCap = 'butt';
+    c.globalAlpha = 1;
+    for (let i = 0; i < n; i++) {
+      const p = CH[i], k = p.life / p.max;
+      const r = p.s * Math.min(1, k * 4);
+      const ai = ((Math.round((p.rot / TAU) * CHUNK_ROT) % CHUNK_ROT) + CHUNK_ROT) % CHUNK_ROT;
+      c.drawImage(chunkSpr(p.col, p.v, ai), p.x - r, p.y - r, r * 2, r * 2);
+    }
+    CH.length = 0;
   }
   // debris outline as a sub-path; it shrinks away over its last third of life
   function polyPath(c, p) {
@@ -891,6 +1150,18 @@
       if (f.t < 0 || f.layer !== layer) continue;
       const k = Math.min(1, f.t / f.dur);
       switch (f.kind) {
+        case 'impact': {
+          // pops in oversized on the impact frame, settles, then shrinks a little as it fades
+          const sc = k < 0.1 ? 1.12 - 1.2 * k : 1 - (0.2 * (k - 0.1)) / 0.9;
+          const a = f.a * (k < 0.22 ? 1 : Math.pow(1 - (k - 0.22) / 0.78, 1.25));
+          const r = f.r * sc;
+          c.globalCompositeOperation = 'source-over';
+          c.globalAlpha = a;
+          c.drawImage(impactSpr(f.col, f.v), f.x - r, f.y - r, r * 2, r * 2);
+          if (f.pips > 1) chainPips(c, f.x, f.y, f.r * 0.88 * sc, f.pips, a);
+          c.globalCompositeOperation = 'lighter';
+          break;
+        }
         case 'burst': {
           const a = k < 0.35 ? 1 : 1 - (k - 0.35) / 0.65;
           const r = f.r * (0.82 + 0.38 * ease(k));
@@ -955,6 +1226,20 @@
       }
     }
   }
+  // one gold pip per chain link on an arc under the star: the count grows with every link
+  function chainPips(c, x, y, R, n, a) {
+    n = Math.min(n, 6);
+    const step = 0.42, r = 2.7 + 0.15 * n;
+    c.beginPath();
+    for (let i = 0; i < n; i++) {
+      const an = Math.PI / 2 + (i - (n - 1) / 2) * step, px = x + Math.cos(an) * R, py = y + Math.sin(an) * R;
+      c.moveTo(px, py - r); c.lineTo(px + r * 0.72, py); c.lineTo(px, py + r); c.lineTo(px - r * 0.72, py); c.closePath();
+    }
+    c.globalAlpha = a; c.lineJoin = 'round';
+    c.strokeStyle = '#2a0c1e'; c.lineWidth = 1.3; c.stroke();
+    c.fillStyle = '#ffe27a'; c.fill();
+    c.lineJoin = 'miter';
+  }
   // rings are plain strokes (source-over is ~3x cheaper than additive on big circles)
   function drawRings(c, rings, layer) {
     const op = c.globalCompositeOperation;
@@ -967,7 +1252,8 @@
       const lw = r.w * (1 - 0.55 * k);
       c.strokeStyle = r.col;
       c.beginPath();
-      if (r.sy === 1) c.arc(r.x, r.y, rad, 0, TAU); else c.ellipse(r.x, r.y, rad, rad * r.sy, 0, 0, TAU);
+      if (r.half) c.ellipse(r.x, r.y, rad, rad * r.sy, 0, r.half > 0 ? 0 : Math.PI, r.half > 0 ? Math.PI : TAU);
+      else if (r.sy === 1) c.arc(r.x, r.y, rad, 0, TAU); else c.ellipse(r.x, r.y, rad, rad * r.sy, 0, 0, TAU);
       // a soft outer stroke while the ring is small (wide strokes on huge rings cost more)
       if (r.soft && rad < 64) { c.globalAlpha = a * 0.22; c.lineWidth = lw * 2.6; c.stroke(); }
       c.globalAlpha = a; c.lineWidth = lw;
@@ -1061,6 +1347,146 @@
   // [side, first sample, last sample]
   const SPEED_LINES = [[1, 1, 7], [-1, 2, 9], [0.35, 4, 10]];
 
+  // ------------------------------------------------------------ boss wind-up
+  // Dust swirls in to its feet along a flattened spiral, embers and warning sparks rise off its
+  // body, converging rings tighten at its feet and glowing cracks split the ledge face under it,
+  // spitting dust and chips. The cracks cool off for a moment after the leap.
+  function makeWind(b) {
+    const pl = b.plat, top = pl ? pl.y : b.y + b.h, face = pl ? Math.max(5, Math.min(pl.h || 8, 16)) : 8;
+    const cracks = [];
+    const crack = (x, y, side, steps, len) => {
+      const pts = [x, y];
+      for (let i = 0; i < steps; i++) {
+        x += side * rr(0.7, 1.3) * len;
+        // zig-zag across the ledge face, drifting downward
+        y = clamp(top + face * (0.15 + 0.7 * rnd()) * (0.5 + 0.5 * (i + 1) / steps) + (i % 2 ? -1 : 1), top + 0.5, top + face - 0.8);
+        pts.push(x, y);
+      }
+      cracks.push({ pts, n: steps });
+      return pts;
+    };
+    for (const side of [-1, 1]) {
+      const a = crack(b.cx + side * b.w * rr(0.1, 0.2), top + 0.5, side, 6 + ((rnd() * 2) | 0), 5.5);
+      crack(b.cx + side * b.w * rr(0.32, 0.42), top + 0.5, side, 4, 4.5);
+      // a short branch off the long crack
+      const j = 2 + ((rnd() * 2) | 0);
+      crack(a[j * 2], a[j * 2 + 1], side, 2, 4);
+    }
+    return { b, x: b.cx, y: top, cracks, out: 0, acc: 0, acc2: 0, ph: rnd() * TAU };
+  }
+  function swirl(p, ox, oy, rad, sy, om) {
+    p.sw = 1; p.ox = ox; p.oy = oy; p.rad = rad; p.sy = sy; p.ang = rnd() * TAU;
+    p.om = om; p.rs = (rad / p.max) * 0.9;
+    p.x = ox + Math.cos(p.ang) * rad; p.y = oy + Math.sin(p.ang) * rad * sy;
+  }
+  function windupFx(b, dt) {
+    const k = clamp(b.t / (b.windupDur || 0.45), 0, 1);
+    const fx = b.cx, fy = b.y + b.h;
+    let w = FX.wind;
+    if (!w || w.b !== b || w.out > 0) w = FX.wind = makeWind(b);
+    FX.windRing -= dt;
+    if (FX.windRing <= 0) {
+      // converging rings tighten round its feet (back half behind it, front half in front)
+      FX.windRing = 0.12;
+      const col = rnd() < 0.5 ? '#ff9a4a' : '#ffd08a';
+      ring(fx, fy, 56, 8, 0.3, col, 2.4, { sy: 0.3, under: true, ain: true, hard: true, half: -1 });
+      ring(fx, fy, 56, 8, 0.3, col, 2.4, { sy: 0.3, ain: true, hard: true, half: 1 });
+    }
+    const spin = b.dir < 0 ? -1 : 1;
+    // dust sucked in to the feet along the vortex (windVortex draws its arms), mostly round the
+    // front of its feet where it reads against the ledge
+    FX.windAcc += dt * (70 + 50 * k);
+    while (FX.windAcc >= 1) {
+      FX.windAcc--;
+      const p = part(DUSTK, fx, fy, 0, 0, rr(0.32, 0.45), rr(4.6, 6.4), pick(['#e6d4d8', '#d9c3bd', '#f0e0d8']));
+      swirl(p, fx, fy - 3, rr(32, 62), 0.2, spin * rr(2, 3));
+      if (rnd() < 0.75) { p.ang = (spin > 0 ? rr(-0.3, 1.6) : rr(1.5, 3.4)); p.x = fx + Math.cos(p.ang) * p.rad; p.y = fy - 3 + Math.sin(p.ang) * p.rad * 0.2; }
+      p.a = 0.8; p.grow = -0.6;
+    }
+    w.acc2 += dt * (45 + 60 * k);
+    while (w.acc2 >= 1) {
+      w.acc2--;
+      if (rnd() < 0.68) {
+        // embers rising off its back
+        const p = part(DOT, b.x + rr(0.05, 0.95) * b.w, b.y + rr(0.05, 0.8) * b.h, rr(-16, 16), -rr(40, 90), rr(0.55, 0.9), rr(1.3, 2.2), pick(EMBER_COL));
+        p.g = -90; p.dr = 1;
+      } else {
+        // warning sparks shooting up off it
+        sparks(b.cx + rr(-0.45, 0.45) * b.w, b.y + rr(0, 0.45) * b.h, 1, ['#ff6a2a', '#ffb347', '#ffe08a', '#ffffff'], 110, 200, -Math.PI / 2, 0.4, { g: -80, life: 1.2, size: 1.2, len: 14 });
+      }
+    }
+    // the cracks spit dust and chips, mostly out at their ends (more the closer the leap)
+    w.acc += dt * (12 + 30 * k);
+    while (w.acc >= 1) {
+      w.acc--;
+      const cr = pick(w.cracks), upto = Math.max(1, Math.ceil(cr.n * (0.3 + 0.7 * k)));
+      const i = Math.max(1, upto - ((rnd() * rnd() * upto) | 0)), x = cr.pts[i * 2], y = w.y;
+      if (rnd() < 0.72) {
+        const p = part(DUSTK, x + rr(-1.5, 1.5), y - rr(0.5, 2), rr(-12, 12), -rr(30, 70), rr(0.4, 0.62), rr(2.4, 3.6), pick(['#e0ccc8', '#cdb8bc', '#f0e0d8']));
+        p.dr = 2.6; p.g = -10; p.a = 0.75; p.grow = 1.1;
+      } else shards(x, y - 1, 1, STONE, 50, 120, 1.3, 2.1, { up: true, g: 520, life: 0.6 });
+    }
+  }
+  // a dust vortex on the ground plane round its feet: tapered spiral arms that wind inward
+  // (drawn behind the boss, so only the arms in front of its feet show over the ledge)
+  const VX = new Float32Array(2 * 13);
+  function windVortex(c, w, k, t) {
+    const b = w.b, cx = w.x, cy = w.y - 3, spin = b.dir < 0 ? -1 : 1, arms = 5, N = 12;
+    const Ro = 66 - 18 * k, Ri = 7, sy = 0.2, rot = w.ph + spin * t * 6;
+    c.lineCap = 'round';
+    c.globalCompositeOperation = 'source-over';
+    for (let a = 0; a < arms; a++) {
+      const a0 = rot + (a / arms) * TAU;
+      for (let i = 0; i <= N; i++) {
+        const u = i / N, rad = Ro + (Ri - Ro) * u, an = a0 + spin * u * 2.2;
+        VX[i * 2] = cx + Math.cos(an) * rad; VX[i * 2 + 1] = cy + Math.sin(an) * rad * sy;
+      }
+      // tail to head: thin and faint out at the rim, thick and warm near the feet
+      for (let seg = 0; seg < 3; seg++) {
+        const i0 = seg * 4, i1 = i0 + 4;
+        c.beginPath(); c.moveTo(VX[i0 * 2], VX[i0 * 2 + 1]);
+        for (let i = i0 + 1; i <= i1; i++) c.lineTo(VX[i * 2], VX[i * 2 + 1]);
+        c.globalAlpha = (0.32 + 0.26 * seg) * (0.55 + 0.45 * k);
+        c.strokeStyle = seg === 2 ? '#ffc890' : '#f0e2da'; c.lineWidth = 1.2 + 1.1 * seg;
+        c.stroke();
+      }
+    }
+    c.lineCap = 'butt';
+  }
+  function windCracks(c, w, t) {
+    const b = w.b, k = w.out > 0 ? 1 : clamp(b.t / (b.windupDur || 0.45), 0, 1);
+    const fade = w.out > 0 ? Math.max(0, 1 - w.out / 0.7) : 1;
+    if (fade <= 0) return;
+    if (!w.out) windVortex(c, w, k, t);
+    const reveal = 0.35 + 0.65 * k;
+    c.beginPath();
+    for (const cr of w.cracks) {
+      const P = cr.pts, segs = cr.n * reveal, whole = Math.floor(segs);
+      c.moveTo(P[0], P[1]);
+      for (let i = 1; i <= whole; i++) c.lineTo(P[i * 2], P[i * 2 + 1]);
+      const f = segs - whole;
+      if (f > 0.02 && whole < cr.n) c.lineTo(P[whole * 2] + (P[whole * 2 + 2] - P[whole * 2]) * f, P[whole * 2 + 1] + (P[whole * 2 + 3] - P[whole * 2 + 1]) * f);
+    }
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 0.95 * fade; c.strokeStyle = '#1a0810'; c.lineWidth = 2.8; c.stroke();
+    c.globalCompositeOperation = 'lighter';
+    const pu = (0.8 + 0.2 * Math.sin(t * 31)) * fade * (0.65 + 0.35 * k);
+    c.globalAlpha = 0.85 * pu; c.strokeStyle = '#ff5a14'; c.lineWidth = 2.6; c.stroke();
+    c.globalAlpha = pu; c.strokeStyle = '#fff0c0'; c.lineWidth = 1.2; c.stroke();
+    // a hot glow pooling under its feet, and a bead of light at each crack's growing tip
+    const r = 12 + 16 * k;
+    c.globalAlpha = (0.3 + 0.45 * k) * fade;
+    c.drawImage(glowSpr('#ff7a3a'), w.x - r * 1.7, w.y - r * 0.55, r * 3.4, r * 1.1);
+    c.globalAlpha = 0.8 * pu;
+    const im = glowSpr('#ffb060');
+    for (const cr of w.cracks) {
+      const i = Math.min(cr.n, Math.ceil(cr.n * reveal));
+      c.drawImage(im, cr.pts[i * 2] - 4, cr.pts[i * 2 + 1] - 4, 8, 8);
+    }
+    c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.lineCap = 'butt'; c.lineJoin = 'miter';
+  }
+
   // ------------------------------------------------------------ boss leap wake (under it)
   const LP = new Float32Array(2 * 11);
   function leapTrail(c, b) {
@@ -1145,27 +1571,27 @@
   };
 
   // ------------------------------------------------------------ composite effects
-  // Kick impact at the contact point. Every chain link is ~1.3x the last in star, rings, rays
-  // and spark spread, and runs hotter: gold -> orange -> red -> crimson. The core stays compact
-  // (the kicked critters are drawn on top of it); the size lives in thin rings and rays.
+  // Kick impact at the contact point: a bold painted star (dark-outlined hot spikes, golden and
+  // white inner spikes, white-hot core) with a ring around it and one chain pip per link. Each
+  // link's star is ~1.4x the last (gold -> orange -> red -> crimson) and keeps fading slowly for
+  // half a second, so the previous links' smaller stars still show next to the newest one. Rays
+  // spread behind every actor; sparks and stars start at the star's rim so none hide under it.
+  const IMPACT_R = [0, 15, 21, 30, 35, 39, 42];
   function impact(x, y, lv, dir) {
-    const s = Math.min(3, Math.pow(1.4, lv - 1)), col = LINK_COL[lv], rc = LINK_RING[lv];
-    const R = 8 * s;
-    // the star itself sits in the kick layer (over everything but the flying critters) ...
-    flash('burst', x, y, R, 0.2 + 0.03 * lv, col, { r2: lv >= 2 ? R * 0.42 : 0, kick: true });
-    // ... while the rings and rays spread behind every actor, so no one is ever whited out.
-    // The outer ring starts wide on chain links so the frozen impact frame already shows its size.
-    const r1 = 22 * s;
-    ring(x, y, lv >= 2 ? r1 * 0.52 : 7, r1, lv >= 2 ? 0.3 : 0.2, col, 1.7 * Math.pow(s, 0.9), { under: true });
-    if (lv >= 2) ring(x, y, 5 * s, 15 * s, 0.24, rc, 1.3 * s, { under: true, hard: true });
-    if (lv >= 2) flash('rays', x, y, 36 * s, 0.26, mix(col, '#ffffff', 0.35), { n: 6 + 2 * lv, wd: 1 + 0.3 * lv, a: 0.75, ri: R * 0.6, under: true });
-    if (lv >= 4) ring(x, y, 8 * s, 30 * s, 0.36, '#ffffff', 1.2, { under: true, delay: 0.04, hard: true });
+    const col = LINK_COL[lv], rc = LINK_RING[lv], R = IMPACT_R[lv];
+    const f = flash('impact', x, y, R, 0.5, col, { kick: true });
+    f.v = lv & 1; f.pips = lv;
+    // a bold ring hugs the star on the impact frame and spreads out
+    ring(x, y, R * 1.12, R * 1.7, 0.32, rc, 1.9 + 0.3 * lv, { kick: true, hard: true });
+    ring(x, y, R * 0.9, R * 2.3, 0.34, col, 1.4 + 0.25 * lv, { under: true, delay: 0.03 });
+    if (lv >= 2) flash('rays', x, y, R * 2.7, 0.3, mix(col, '#ffffff', 0.35), { n: 6 + 2 * lv, wd: 1.1 + 0.35 * lv, a: 0.8, ri: R * 0.8, under: true });
+    if (lv >= 4) ring(x, y, R * 1.2, R * 2.8, 0.4, '#ffffff', 1.3, { under: true, delay: 0.05, hard: true });
     const ang = dir ? (dir > 0 ? -0.35 : Math.PI + 0.35) : -Math.PI / 2;
     const hot = lv >= 3 ? ['#fff3b0', '#ffb347', '#ff8a3d', col] : lv === 2 ? ['#fff3b0', '#ffd166', '#ffb347', col] : ['#ffffff', '#fff3b0', '#ffd166'];
-    const pre = 9 * s;
-    sparks(x, y, 5 + 3 * lv, hot, 110 + 20 * lv, 230 + 40 * lv, ang, dir ? 1.15 : Math.PI, { pre, pmin: pre * 0.55, size: 1.05 + 0.12 * lv, len: 9 + 2.5 * lv });
-    if (dir) sparks(x, y, 2 + lv, hot, 60, 140, ang + Math.PI, 0.9, { pre: pre * 0.8, pmin: pre * 0.45 });
-    if (lv >= 2) stars(x, y, lv, ['#fff3b0', col], 40, 110, 2.6, 3.6 + 0.3 * lv, { pre: pre * 0.9 });
+    const pre = R * 1.1;
+    sparks(x, y, 5 + 3 * lv, hot, 110 + 20 * lv, 230 + 40 * lv, ang, dir ? 1.15 : Math.PI, { pre: pre + 6, pmin: pre * 0.85, size: 1.05 + 0.12 * lv, len: 9 + 2.5 * lv });
+    if (dir) sparks(x, y, 2 + lv, hot, 60, 140, ang + Math.PI, 0.9, { pre, pmin: pre * 0.8 });
+    if (lv >= 2) stars(x, y, lv, ['#fff3b0', col], 40, 110, 2.6, 3.6 + 0.3 * lv, { pre: pre + 2 });
   }
   // multi-layer rupture on the dying boss: the glow sits behind the body, the core over it stays
   // compact, and chunky crystal chunks (>= 5 px) fly off
@@ -1195,19 +1621,17 @@
     let x = e.cx - dir * e.w * 0.5, y = e.y + e.h * 0.55;
     const g = G.Game;
     if (d.chained && g && g.enemies) {
-      // knocked by another flying critter: the star goes where the two of them meet
+      // knocked by another flying critter: the star is centred where the two of them meet
       let best = null, bd = 1e9;
       for (const o of g.enemies) {
         if (o === e || o.state !== 'kicked' || o.dead || (d.player && o.kicker !== d.player)) continue;
         const dd = Math.hypot(o.cx - e.cx, o.y + o.h / 2 - (e.y + e.h / 2));
         if (dd < bd) { bd = dd; best = o; }
       }
-      // the star sits on the seam where they meet, at the top edge of the pair, so its spikes
-      // fan out above the two critters instead of hiding behind (or covering) them
-      if (best && bd < 40) { x = (best.cx + e.cx) / 2; y = Math.min(best.y, e.y) + 2; }
-      // the new link supersedes the last one: its star dims at once so the escalation reads
-      for (const f of FX.flashes) if (f.layer === 1 && f.kind === 'burst' && f.t < 0.25) { f.a *= 0.3; f.dur = Math.min(f.dur, f.t + 0.06); }
+      if (best && bd < 40) { x = (best.cx + e.cx) / 2; y = (best.y + best.h / 2 + e.y + e.h / 2) / 2 - 1; }
     }
+    // the earlier links' stars step back (behind the actors, a little dimmer) and keep fading
+    for (const f of FX.flashes) if (f.kind === 'impact' && f.layer === 1) { f.layer = 3; f.a *= 0.9; }
     impact(x, y, lv, dir);
     kick(dir * (1 + 0.55 * lv), -0.5 - 0.2 * lv);
     shake(0.08 + 0.035 * lv, 1, 0.45);
@@ -1440,13 +1864,15 @@
   });
   on('victory', () => {
     startCelebration(10);
+    // party cannons in both bottom corners: confetti, ribbons, coins and gems
     for (const side of [-1, 1]) {
       const x = side < 0 ? 12 : W - 12;
-      for (let i = 0; i < 40; i++) {
-        const a = -Math.PI / 2 - side * rr(0.25, 0.8), sp = rr(140, 330);
-        const p = confetti(x, H - 30, Math.cos(a) * sp, Math.sin(a) * sp, rr(5, 7));
-        p.dr = 1.6;
-      }
+      const dir = () => { const a = -Math.PI / 2 - side * rr(0.25, 0.8), sp = rr(140, 330); return [Math.cos(a) * sp, Math.sin(a) * sp]; };
+      for (let i = 0; i < 34; i++) { const v = dir(); confetti(x, H - 30, v[0], v[1], rr(5, 7)).dr = 1.6; }
+      for (let i = 0; i < 8; i++) { const v = dir(); ribbon(x, H - 30, v[0], v[1]).dr = 1.6; }
+      for (let i = 0; i < 6; i++) { const v = dir(); coin(x, H - 30, v[0], v[1]).dr = 1.2; }
+      for (let i = 0; i < 4; i++) { const v = dir(); gem(x, H - 30, v[0], v[1]).dr = 1.2; }
+      sparkleBurst(x + side * -18, H - 40);
     }
   });
   function startCelebration(sec) { FX.celebT = Math.max(FX.celebT, sec); }
@@ -1462,8 +1888,8 @@
   on('dropFall', (d) => {
     const s = d.drop;
     if (!s) return;
-    const x = s.x + s.w / 2, y = Math.max(4, s.y) + 1;
-    ring(x, y, 2, 13, 0.22, '#e8d8c8', 1.3, { sy: 0.5, hard: true });
+    const x = s.x + s.w / 2, y = Math.max(HUD_Y + 7, s.y + 2);
+    ring(x, y, 2, 12, 0.22, '#e8d8c8', 1.3, { sy: 0.5, hard: true });
     dustBurst(x, y + 1, 4, CEIL_DUST[1], 40, { ang: Math.PI / 2, spread: 1, g: 60, a: 0.6, size: 0.8 });
     shards(x, y, 3, ROCK, 20, 60, 0.9, 1.5, { up: false, g: 520, life: 0.9 });
   });
@@ -1520,11 +1946,12 @@
   on('bossWindup', (d) => {
     const b = d.boss;
     if (!b) return;
-    // anticipation: energy gathers at its feet
-    const dur = Math.max(0.25, b.windupDur || 0.45);
-    ring(b.cx, b.y + b.h, 60, 10, dur, '#ff9a4a', 2.4, { sy: 0.3, ain: true, under: true });
-    ring(b.cx, b.y + b.h / 2, 46, 8, dur * 0.9, '#ffcf8a', 1.6, { ain: true, under: true });
+    // anticipation: the ledge cracks under it and energy gathers at its feet (windupFx keeps it
+    // going for the whole wind-up)
+    FX.wind = makeWind(b); FX.windRing = 0; FX.windAcc = 0;
+    ring(b.cx, b.y + b.h / 2, 46, 8, Math.max(0.25, b.windupDur || 0.45) * 0.9, '#ffcf8a', 1.6, { ain: true, under: true });
     dustBurst(b.cx, b.y + b.h - 2, 5, DUST, 40, { ang: -Math.PI / 2, spread: 1.4, a: 0.45 });
+    shards(b.cx, b.y + b.h - 1, 3, STONE, 40, 100, 1.2, 2, { up: true, life: 0.6 });
   });
   on('bossSpitStart', (d) => {
     const b = d.boss;
@@ -1628,9 +2055,14 @@
     ring(x, b.y + b.h, 16, 120, 0.6, '#ffe6b0', 2.6, { sy: 0.24, under: true });
     flash('glow', x, y, 20, 0.12, '#ffffff', { a: 0.5 });
     sparks(x, y, 24, ['#ffffff', '#fff3b0', '#ffd166', '#ff7ab8', '#c77dff', '#5ef0d4'], 160, 420, 0, Math.PI, { pre: 40, pmin: 22, size: 1.5, len: 18 });
-    shards(x, y, 10, CRYSTAL, 100, 280, 3.8, 5.4, { pre: 22, glint: true, lift: 110 });
+    // its crystal crown bursts: big faceted teal and purple chunks fly out all round, plus chips
+    // (two fans, out to the left and right where the arena is open, a little upward)
+    chunks(x - 6, y - 4, 6, 7.5, 10, 150, 260, { a0: Math.PI + 0.22, spread: 0.85, pre: 24, lift: 50 });
+    chunks(x + 6, y - 4, 6, 7.5, 10, 150, 260, { a0: -0.22, spread: 0.85, pre: 24, lift: 50 });
+    shards(x, y, 8, CRYSTAL, 100, 280, 3, 4.4, { pre: 22, glint: true, lift: 110 });
     stars(x, y, 6, ['#ffffff', '#fff3b0', '#c77dff'], 60, 180, 3.4, 5, { pre: 30 });
     screenFlash('#ffffff', 0.22, x, y);
+    FX.koT = KO_TINT;
     shake(0.7, 0.5, 1);
     kick(0, 5);
   }
@@ -1642,7 +2074,7 @@
     const x = d.x != null ? d.x : b ? b.cx : W / 2, y = d.y != null ? d.y : b ? b.y + b.h / 2 : H / 2;
     const k = d.k || 0;
     explosion(x, y, (d.big ? 16 : 11) + 5 * k, !!d.big);
-    if (d.big) screenFlash('#ffc080', 0.12, x, y);
+    if (d.big) { screenFlash('#ffc080', 0.12, x, y); chunks(x, y, 3, 5, 7, 120, 220, { pre: 6, lift: 60 }); }
     kick(rr(-2, 2), rr(1, 2.5) * (d.big ? 1.5 : 1));
   });
   on('bossExplode', (d) => {
@@ -1655,7 +2087,8 @@
     ring(x, y, 24, 280, 0.85, '#ffd166', 3.6, { delay: 0.07 });
     ring(x, y, 12, 200, 0.75, '#c77dff', 2.6, { delay: 0.14 });
     sparks(x, y, 60, ['#ffffff', '#fff3b0', '#ffd166', '#ffb347', '#ff7ab8', '#c77dff', '#5ef0d4'], 180, 480, 0, Math.PI, { pre: 50, size: 1.6, len: 20 });
-    shards(x, y, 28, CRYSTAL, 120, 320, 2.8, 4.8, { pre: 20, glint: true, lift: 140 });
+    shards(x, y, 20, CRYSTAL, 120, 320, 2.8, 4.8, { pre: 20, glint: true, lift: 140 });
+    chunks(x, y, 14, 6, 9.5, 160, 320, { spread: Math.PI, pre: 16, lift: 90 });
     stars(x, y, 14, ['#ffffff', '#fff3b0', '#5ef0d4', '#ff9ad8'], 60, 220, 3.4, 5.2, { pre: 30 });
     dustBurst(x, y, 8, '#4a3048', 90, { a: 0.55, size: 1.4, g: -20 });
     screenFlash('#ffffff', 0.3, x, y);
