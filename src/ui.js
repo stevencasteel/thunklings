@@ -82,7 +82,7 @@
     const s = scl();
     const key = str + '\u0001' + size + '\u0001' + styleKey(st) + '\u0001' + s;
     let e = tcache.get(key);
-    if (e) return e;
+    if (e) { tcache.delete(key); tcache.set(key, e); return e; }
     const font = fontOf(st.f, size, st.w);
     mctx.font = font;
     const tw = mctx.measureText(str).width;
@@ -117,7 +117,7 @@
     }
     e = { cv, w: cv.width / s, h: cv.height / s, ax: pad, cy: y - ch / 2, tw };
     tcache.set(key, e);
-    if (tcache.size > 320) tcache.delete(tcache.keys().next().value);
+    if (tcache.size > 700) tcache.delete(tcache.keys().next().value);
     return e;
   }
   const tw = (str, size, st) => label(String(str), size, st).tw;
@@ -181,6 +181,8 @@
       { f: 'h', fill: ['#ffffff', '#ffb02a', '#ff2a4a'], ol: '#2b0610', shine: true, glow: 'rgba(255,90,40,0.85)' },
     ],
     ko: { f: 'h', fill: ['#fffbe6', '#ffd84a', '#ff7a1a'], ol: '#2a0812', shine: true, olw: 3.4, sh: 3.2, glow: 'rgba(255,150,40,0.7)' },
+    koS: { f: 'h', fill: ['#fffbe6', '#ffd84a', '#ff7a1a'], ol: '#2a0812', shine: true, olw: 2.9, sh: 2.6, glow: 'rgba(255,150,40,0.55)' },
+    phase: { f: 'h', fill: ['#fff2e0', '#ff7a4a', '#d0182e'], ol: '#2a0610', shine: true, olw: 2.6, sh: 2.4, glow: 'rgba(255,40,40,0.7)' },
   };
   const P_TAG = [
     { f: 'h', fill: ['#ffe8b0', '#ffb347'], ol: INK },
@@ -196,13 +198,13 @@
   function cached(key, w, h, draw) {
     const s = scl(), k = key + '@' + s;
     let e = scache.get(k);
-    if (!e) {
+    if (e) { scache.delete(k); scache.set(k, e); } else {
       const cv = mk(w * s, h * s), g = cv.getContext('2d');
       g.scale(s, s); g.imageSmoothingQuality = 'high'; g.lineJoin = 'round';
       draw(g, w, h, s);
       e = { cv, w: cv.width / s, h: cv.height / s };
       scache.set(k, e);
-      if (scache.size > 260) scache.delete(scache.keys().next().value);
+      if (scache.size > 520) scache.delete(scache.keys().next().value);
     }
     return e;
   }
@@ -219,6 +221,7 @@
     moss: ['#2f5e22', '#4f8a30', '#7cbc44', '#bfe878'],
     teal: ['#d6fff8', '#62e6d4', '#21a89c', '#0f5d5a'],
     purple: ['#f4dcff', '#c88cf2', '#8a4bc8', '#4a2275'],
+    red: ['#ffe0d6', '#ff7a62', '#cc2a3c', '#5c0e1e'],
     gold: ['#fff4c0', '#ffd34a', '#d8901e'],
   };
   function shard(g, x, y, ang, len, wid, P) {
@@ -256,12 +259,12 @@
     if (spec.includes('bl')) cluster(g, x, y + h, 1, -1, k * 0.7, PAL.purple);
     if (spec.includes('br')) cluster(g, x + w, y + h, -1, -1, k * 0.7, PAL.teal);
   }
-  function moss(g, x, y, w, R, k) {
+  function moss(g, x, y, w, R, k, P = PAL.moss) {
     const x0 = x + 4 * k, x1 = x + w - 4 * k;
     // hanging drips first (behind the clumps)
     for (let px = x0 + R() * 8; px < x1; px += 7 + R() * 20) {
       const len = (2 + R() * 4.5) * k;
-      g.fillStyle = PAL.moss[R() < 0.5 ? 1 : 0];
+      g.fillStyle = P[R() < 0.5 ? 1 : 0];
       g.beginPath(); g.ellipse(px, y + 1 + len / 2, 0.55 * k + 0.25, len / 2 + 0.4, 0, 0, TAU); g.fill();
       g.beginPath(); g.arc(px, y + 1.2 + len, 0.75 * k + 0.2, 0, TAU); g.fill();
     }
@@ -270,7 +273,7 @@
     for (let px = x0; px < x1; px += 3 * k) { g.beginPath(); g.ellipse(px, y + 1.6 * k, 2.2 * k, 1.1 * k, 0, 0, TAU); g.fill(); }
     // a dark rim of moss, then lit clumps and bright specks
     for (let pass = 0; pass < 3; pass++) {
-      g.fillStyle = PAL.moss[pass];
+      g.fillStyle = P[pass];
       const lift = pass * 0.55 * k;
       for (let px = x0; px < x1; px += (1.7 + R() * 2.4) * k) {
         if (pass === 2 && R() < 0.35) continue;
@@ -281,10 +284,10 @@
     // grass blades poking up
     for (let px = x0 + R() * 4; px < x1; px += (2.5 + R() * 5) * k) {
       const bh = (1.2 + R() * 2.2) * k, lean = (R() - 0.5) * 1.6 * k;
-      g.fillStyle = R() < 0.5 ? PAL.moss[2] : PAL.moss[1];
+      g.fillStyle = R() < 0.5 ? P[2] : P[1];
       g.beginPath(); g.moveTo(px - 0.55 * k, y - 0.2 * k); g.lineTo(px + lean, y - 0.6 * k - bh); g.lineTo(px + 0.55 * k, y - 0.2 * k); g.closePath(); g.fill();
     }
-    g.fillStyle = PAL.moss[3];
+    g.fillStyle = P[3];
     for (let px = x0 + R() * 5; px < x1; px += 3 + R() * 8) g.fillRect(px, y - 1.1 * k + R() * 0.8, 0.8, 0.6);
   }
   function drawPanel(g, x, y, w, h, o, s) {
@@ -373,20 +376,370 @@
     blit(c, panelE(Math.round(w), Math.round(h), o), x - PM, y - PM);
   }
   const P_HUD = { rim: 2, r: 4, mossK: 0.55, crystals: '' };
-  const koRaysE = () => cached('korays', 280, 150, (g2) => {
-    g2.save(); g2.translate(140, 75); g2.scale(1.4, 0.75);
-    const gr = g2.createRadialGradient(0, 0, 8, 0, 0, 100);
-    gr.addColorStop(0, 'rgba(255,214,90,0.8)'); gr.addColorStop(1, 'rgba(255,140,40,0)');
-    g2.fillStyle = gr;
-    for (let i = 0; i < 18; i++) { const a0 = (i / 18) * TAU + 0.1; g2.beginPath(); g2.moveTo(0, 0); g2.arc(0, 0, 100, a0, a0 + TAU / 36); g2.closePath(); g2.fill(); }
+  // ------------------------------------------------------------------ bespoke tablets
+  // Same stone / moss / crystal language as the panels, but the big moments get their own
+  // silhouettes: 'arch' (victory: arched top under a crown), 'slab' (threat card: a chamfered
+  // wanted-poster slab hung on chains), 'cracked' (game over: split tablet, chipped corner, rubble).
+  const ARCH = 24, TM = 18;
+  function tabletPath(g, x, y, w, h, shape, i) {
+    g.beginPath();
+    if (shape === 'arch') {
+      const sy = y + ARCH, r = Math.max(1.5, 8 - i * 0.6), X0 = x + i, X1 = x + w - i, Y1 = y + h - i;
+      g.moveTo(X0, sy);
+      g.ellipse(x + w / 2, sy, w / 2 - i, ARCH - i, 0, Math.PI, Math.PI * 2);
+      g.lineTo(X1, Y1 - r); g.arcTo(X1, Y1, X1 - r, Y1, r); g.lineTo(X0 + r, Y1); g.arcTo(X0, Y1, X0, Y1 - r, r);
+      g.closePath();
+    } else if (shape === 'slab') {
+      const ch = Math.max(2.5, 12 - i * 0.45), X0 = x + i, X1 = x + w - i, Y0 = y + i, Y1 = y + h - i;
+      g.moveTo(X0 + ch, Y0); g.lineTo(X1 - ch, Y0); g.lineTo(X1, Y0 + ch); g.lineTo(X1, Y1 - ch);
+      g.lineTo(X1 - ch, Y1); g.lineTo(X0 + ch, Y1); g.lineTo(X0, Y1 - ch); g.lineTo(X0, Y0 + ch); g.closePath();
+    } else if (shape === 'cracked') {
+      // a bite out of the top-right corner (the jag shifts inward with the inset)
+      const r = Math.max(1.5, 7 - i * 0.6), X0 = x + i, X1 = x + w - i, Y0 = y + i, Y1 = y + h - i, d = i * 0.75;
+      g.moveTo(X0 + r, Y0);
+      for (const [jx, jy] of CHIP) g.lineTo(x + w - jx - d, y + jy + d);
+      g.lineTo(X1, Y1 - r); g.arcTo(X1, Y1, X1 - r, Y1, r); g.lineTo(X0 + r, Y1); g.arcTo(X0, Y1, X0, Y1 - r, r);
+      g.lineTo(X0, Y0 + r); g.arcTo(X0, Y0, X0 + r, Y0, r); g.closePath();
+    } else if (g.roundRect) g.roundRect(x + i, y + i, w - 2 * i, h - 2 * i, Math.max(1.5, 7 - i * 0.6));
+    else g.rect(x + i, y + i, w - 2 * i, h - 2 * i);
+  }
+  const CHIP = [[48, 0], [41, 5], [33, 3], [26, 11.5], [17, 9.5], [9, 17.5], [0, 21]];
+  const polyPath = (g, pts) => { g.beginPath(); pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); };
+  function crackLine(g, R, x0, y0, x1, y1, n, jit, wd = 1.5) {
+    const pts = [[x0, y0]];
+    for (let i = 1; i < n; i++) { const t = i / n; pts.push([x0 + (x1 - x0) * t + (R() - 0.5) * jit, y0 + (y1 - y0) * t + (R() - 0.5) * jit]); }
+    pts.push([x1, y1]);
+    g.save(); g.lineJoin = 'miter'; g.lineCap = 'round';
+    polyPath(g, pts); g.lineWidth = wd; g.strokeStyle = 'rgba(6,2,10,0.95)'; g.stroke();
+    g.translate(0.55, 0.65); polyPath(g, pts); g.lineWidth = 0.45; g.strokeStyle = 'rgba(255,255,255,0.2)'; g.stroke();
+    g.restore();
+    return pts;
+  }
+  const DULL = ['#bcb4cc', '#827896', '#544a6a', '#2c263c'];
+  const WILT = ['#3a3a1e', '#5a5a2a', '#7c7a3a', '#a8a060'];
+  function mossArch(g, x, y, w, R) {
+    const cx = x + w / 2, sy = y + ARCH, k = 1.2, pts = [];
+    for (let i = 12; i <= 128; i++) { const a = Math.PI + (i / 140) * Math.PI; pts.push([cx + Math.cos(a) * (w / 2), sy + Math.sin(a) * ARCH]); }
+    for (let i = 2; i < pts.length - 2; i += 3 + ((R() * 6) | 0)) {
+      const [px, py] = pts[i], len = (2 + R() * 4.5) * k;
+      g.fillStyle = PAL.moss[R() < 0.5 ? 1 : 0];
+      g.beginPath(); g.ellipse(px, py + 1 + len / 2, 0.55 * k + 0.25, len / 2 + 0.4, 0, 0, TAU); g.fill();
+      g.beginPath(); g.arc(px, py + 1.2 + len, 0.75 * k + 0.2, 0, TAU); g.fill();
+    }
+    g.fillStyle = 'rgba(8,14,4,0.35)';
+    for (const [px, py] of pts) { g.beginPath(); g.ellipse(px, py + 1.6 * k, 2.2 * k, 1.1 * k, 0, 0, TAU); g.fill(); }
+    for (let pass = 0; pass < 3; pass++) {
+      g.fillStyle = PAL.moss[pass];
+      for (let i = 0; i < pts.length; i += 1 + (R() < 0.45 ? 1 : 0)) {
+        if (pass === 2 && R() < 0.35) continue;
+        const [px, py] = pts[i];
+        const rx = (1.5 + R() * 1.8) * k * (1 - pass * 0.22), ry = (1.0 + R() * 0.9) * k * (1 - pass * 0.18);
+        g.beginPath(); g.ellipse(px + (R() - 0.5), py + 0.5 * k - pass * 0.55 * k, rx, ry, 0, 0, TAU); g.fill();
+      }
+    }
+    for (let i = 0; i < pts.length; i += 2 + ((R() * 3) | 0)) {
+      const [px, py] = pts[i], bh = (1.2 + R() * 2.2) * k, lean = (R() - 0.5) * 1.6 * k;
+      g.fillStyle = R() < 0.5 ? PAL.moss[2] : PAL.moss[1];
+      g.beginPath(); g.moveTo(px - 0.55 * k, py - 0.2 * k); g.lineTo(px + lean, py - 0.6 * k - bh); g.lineTo(px + 0.55 * k, py - 0.2 * k); g.closePath(); g.fill();
+    }
+  }
+  function drawTablet(g, x, y, w, h, shape, s) {
+    const R = rng(w * 131 + h * 977 + shape.length * 31);
+    const b = 6.2, cracked = shape === 'cracked';
+    const rim = cracked ? ['#968ca8', '#665c7e', '#3e3554'] : PAL.rim;
+    g.save(); g.shadowColor = 'rgba(4,1,10,0.82)'; g.shadowBlur = 10 * s; g.shadowOffsetY = 4 * s;
+    tabletPath(g, x, y, w, h, shape, 0); g.fillStyle = PAL.line; g.fill(); g.restore();
+    let gr = g.createLinearGradient(0, y, 0, y + h);
+    gr.addColorStop(0, rim[0]); gr.addColorStop(Math.min(0.3, 16 / h), rim[1]); gr.addColorStop(1, rim[2]);
+    tabletPath(g, x, y, w, h, shape, 0.5); g.fillStyle = gr; g.fill();
+    // masonry: staggered courses of bevelled blocks (the face covers all but the rim ring)
+    g.save(); tabletPath(g, x, y, w, h, shape, 0.5); g.clip();
+    for (let by = y, row = 0; by < y + h; by += 6.4, row++) {
+      for (let bx = x - (row % 2 ? 8 : 0) - R() * 5; bx < x + w;) {
+        const bw = 11 + R() * 14, bh = 6.4, k = R();
+        g.fillStyle = k < 0.33 ? 'rgba(255,240,255,0.10)' : k < 0.66 ? 'rgba(20,8,30,0.14)' : 'rgba(120,100,150,0.10)';
+        g.fillRect(bx, by, bw, bh);
+        g.fillStyle = 'rgba(255,255,255,0.24)'; g.fillRect(bx + 0.4, by + 0.3, bw - 0.8, 0.55); g.fillRect(bx + 0.3, by + 0.4, 0.5, bh - 0.8);
+        g.fillStyle = 'rgba(16,6,26,0.45)'; g.fillRect(bx + 0.4, by + bh - 0.75, bw - 0.8, 0.75); g.fillRect(bx + bw - 0.7, by + 0.4, 0.7, bh - 0.8);
+        bx += bw;
+      }
+    }
+    for (let i = 0, n = (w + h) * 1.3; i < n; i++) {
+      g.fillStyle = R() < 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(24,10,34,0.2)';
+      g.fillRect(x + R() * w, y + R() * h, 0.4 + R() * 1.1, 0.3 + R() * 0.6);
+    }
+    g.restore();
+    tabletPath(g, x, y, w, h, shape, 0.55); g.lineWidth = 1.1; g.strokeStyle = PAL.line; g.stroke();
+    // recessed slate face
+    const face = cracked ? ['#2e2538', '#16111e'] : PAL.face;
+    gr = g.createLinearGradient(0, y + b, 0, y + h - b);
+    gr.addColorStop(0, face[0]); gr.addColorStop(1, face[1]);
+    tabletPath(g, x, y, w, h, shape, b); g.fillStyle = gr; g.fill();
+    g.save(); tabletPath(g, x, y, w, h, shape, b); g.clip();
+    for (let i = 0, n = (w * h) / 70; i < n; i++) {
+      g.fillStyle = R() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.09)';
+      g.fillRect(x + R() * w, y + R() * h, 1 + R() * 3.5, 0.4 + R() * 0.7);
+    }
+    gr = g.createRadialGradient(x + w / 2, y + b, 0, x + w / 2, y + b, Math.max(w, h) * 0.7);
+    gr.addColorStop(0, cracked ? 'rgba(255,120,120,0.05)' : 'rgba(255,214,150,0.08)'); gr.addColorStop(1, 'rgba(255,214,150,0)');
+    g.fillStyle = gr; g.fillRect(x, y, w, h);
+    tabletPath(g, x, y, w, h, shape, b); g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,0.33)'; g.stroke();
+    tabletPath(g, x, y, w, h, shape, b); g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.3)'; g.stroke();
+    g.restore();
+    tabletPath(g, x, y, w, h, shape, b); g.lineWidth = 0.85; g.strokeStyle = 'rgba(8,3,14,0.95)'; g.stroke();
+    if (shape === 'arch') {
+      mossArch(g, x, y, w, R);
+      cluster(g, x, y + ARCH - 1, 1, 1, 1.05, PAL.teal); cluster(g, x + w, y + ARCH - 1, -1, 1, 1.05, PAL.purple);
+      cluster(g, x, y + h, 1, -1, 0.8, PAL.purple); cluster(g, x + w, y + h, -1, -1, 0.8, PAL.teal);
+    } else if (shape === 'slab') {
+      moss(g, x + 9, y, w - 18, R, 1.2);
+      crystals(g, x + 2, y + 2, w - 4, h - 4, 'tl tr bl br', 0.95);
+      // iron rivets in the chamfers
+      for (const [rx, ry] of [[x + 5.5, y + h - 5.5], [x + w - 5.5, y + h - 5.5]]) {
+        g.beginPath(); g.arc(rx, ry, 1.9, 0, TAU); g.fillStyle = '#4a4660'; g.fill(); g.lineWidth = 0.8; g.strokeStyle = PAL.line; g.stroke();
+        g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(rx - 0.9, ry - 1.1, 0.8, 0.6);
+      }
+    } else {
+      moss(g, x + 4, y, w - 62, R, 1.05, WILT);
+      // cracks running out of the broken corner and up from the bottom-left (clipped to the stone)
+      g.save(); tabletPath(g, x, y, w, h, shape, 0.6); g.clip();
+      crackLine(g, R, x + w - 26, y + 10, x + w - 13, y + 46, 6, 5);
+      crackLine(g, R, x + w - 13, y + 46, x + w - 19, y + 86, 6, 5, 1.2);
+      crackLine(g, R, x + w - 13, y + 46, x + w + 1, y + 60, 3, 3, 1);
+      crackLine(g, R, x + 9, y + h + 1, x + 24, y + h - 30, 5, 4, 1.3);
+      crackLine(g, R, x - 1, y + h - 22, x + 15, y + h - 15, 3, 3, 1);
+      g.restore();
+      // the freshly broken edge catches the light
+      g.save(); g.translate(-0.9, 0.9);
+      polyPath(g, CHIP.map(([jx, jy]) => [x + w - jx, y + jy])); g.lineWidth = 0.7; g.strokeStyle = 'rgba(255,255,255,0.35)'; g.stroke();
+      g.restore();
+      crystals(g, x, y, w, h, 'tl bl', 0.95);
+      cluster(g, x + w, y + h, -1, -1, 0.6, DULL);
+      // rubble that fell off
+      const rub = [[x + w - 30, y + h + 3, 3.6], [x + w - 22, y + h + 4, 2.4], [x + w - 37, y + h + 4.6, 1.8]];
+      for (const [rx, ry, rs] of rub) {
+        polyPath(g, [[rx - rs, ry + rs * 0.55], [rx - rs * 0.85, ry - rs * 0.2], [rx - rs * 0.3, ry - rs * 0.7], [rx + rs * 0.55, ry - rs * 0.5], [rx + rs, ry + rs * 0.1], [rx + rs * 0.8, ry + rs * 0.55]]);
+        g.closePath(); g.fillStyle = '#51486a'; g.fill(); g.lineWidth = 0.8; g.strokeStyle = PAL.line; g.stroke();
+        g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(rx - rs * 0.5, ry - rs * 0.45, rs * 0.7, 0.5);
+      }
+    }
+  }
+  const tabletE = (w, h, shape) => cached(`tab:${shape}:${w}x${h}`, w + TM * 2, h + TM * 2, (g, cw, ch, s) => drawTablet(g, TM, TM, w, h, shape, s));
+  function tablet(c, x, y, w, h, shape) { blit(c, tabletE(Math.round(w), Math.round(h), shape), x - TM, y - TM); }
+  // a crown in a gilded roundel flanked by crystal sprigs, set into the victory arch
+  const crownEmblemE = () => cached('crownEm', 60, 46, (g, cw, ch, s) => {
+    const cx = 30, cy = 25;
+    sprig(g, cx - 13, cy + 9, -1, PAL.teal); sprig(g, cx + 13, cy + 9, 1, PAL.purple);
+    g.save(); g.shadowColor = 'rgba(0,0,0,0.7)'; g.shadowBlur = 3 * s; g.shadowOffsetY = 1.2 * s;
+    g.beginPath(); g.arc(cx, cy, 14, 0, TAU); g.fillStyle = PAL.line; g.fill(); g.restore();
+    let gr = g.createLinearGradient(0, cy - 13, 0, cy + 13);
+    gr.addColorStop(0, '#fff4c0'); gr.addColorStop(0.45, '#ffc83a'); gr.addColorStop(1, '#a8601a');
+    g.beginPath(); g.arc(cx, cy, 13.2, 0, TAU); g.fillStyle = gr; g.fill();
+    gr = g.createRadialGradient(cx, cy - 3, 0, cx, cy, 10.5);
+    gr.addColorStop(0, '#5a2a6a'); gr.addColorStop(1, '#22102c');
+    g.beginPath(); g.arc(cx, cy, 10.4, 0, TAU); g.fillStyle = gr; g.fill(); g.lineWidth = 0.9; g.strokeStyle = PAL.line; g.stroke();
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; g.fillStyle = '#7a4a10'; g.beginPath(); g.arc(cx + Math.cos(a) * 11.8, cy + Math.sin(a) * 11.8, 0.55, 0, TAU); g.fill(); }
+    g.save(); g.translate(cx - 8.5, cy - 8); PROC.crown(g, 17, 14); g.restore();
+    g.beginPath(); g.arc(cx, cy, 14, 0, TAU); g.lineWidth = 1.1; g.strokeStyle = PAL.line; g.stroke();
+  });
+  // hanging chain (links alternate face-on / edge-on) and the iron bracket it hooks into
+  const chainE = () => cached('chain', 8, 140, (g) => {
+    for (let i = 0, y = 2; y < 142; i++, y += 4.6) {
+      if (i % 2 === 0) {
+        g.beginPath(); g.ellipse(4, y, 2.3, 3.4, 0, 0, TAU); g.lineWidth = 2.3; g.strokeStyle = PAL.line; g.stroke();
+        g.lineWidth = 1.1; g.strokeStyle = '#8c8aa6'; g.stroke();
+        g.beginPath(); g.ellipse(4, y, 2.3, 3.4, 0, Math.PI * 1.05, Math.PI * 1.55); g.lineWidth = 0.6; g.strokeStyle = '#e8e6f4'; g.stroke();
+      } else {
+        rr(g, 3.1, y - 3.7, 1.8, 7.4, 0.9); g.fillStyle = '#6c6a86'; g.fill(); g.lineWidth = 0.8; g.strokeStyle = PAL.line; g.stroke();
+        g.fillStyle = '#d0cee2'; g.fillRect(3.4, y - 2.6, 0.5, 4);
+      }
+    }
+  });
+  // a chain from an anchor (x0, y0) down to the point it holds (x1, y1)
+  function chain(c, x0, y0, x1, y1) {
+    const e = chainE(), s = scl(), dx = x1 - x0, dy = y1 - y0, len = Math.min(140, Math.hypot(dx, dy));
+    if (len <= 1 || dy <= 0) return;
+    c.save(); c.translate(x1, y1); c.rotate(Math.atan2(-dx, dy));
+    c.drawImage(e.cv, 0, (140 - len) * s, e.cv.width, len * s, -4, -len, 8, len);
+    c.restore();
+  }
+  const bracketE = () => cached('bracket', 12, 10, (g) => {
+    rr(g, 1, 3, 10, 6, 1.6); g.fillStyle = '#4c4864'; g.fill(); g.lineWidth = 0.9; g.strokeStyle = PAL.line; g.stroke();
+    g.fillStyle = 'rgba(255,255,255,0.3)'; g.fillRect(2.2, 3.8, 7.6, 0.6);
+    g.beginPath(); g.arc(6, 3.4, 2.6, Math.PI, 0); g.lineWidth = 2.2; g.strokeStyle = PAL.line; g.stroke(); g.lineWidth = 1.1; g.strokeStyle = '#9a98b2'; g.stroke();
+    for (const bx of [3, 9]) { g.beginPath(); g.arc(bx, 6.4, 0.9, 0, TAU); g.fillStyle = '#b8b6cc'; g.fill(); }
+  });
+  // threat-card spotlight window: backdrop (beam, glow, mossy stage), slow rays, stone frame
+  const spotBgE = (w, h, boss) => cached(`spotbg:${w}x${h}:${boss ? 1 : 0}`, w, h, (g) => {
+    const R = rng(w * 17 + h);
+    rr(g, 0.5, 0.5, w - 1, h - 1, 5); g.save(); g.clip();
+    let gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, boss ? '#2c0a16' : '#1e1430'); gr.addColorStop(1, boss ? '#0e0408' : '#0a0612');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    const warm = boss ? '255,90,70' : '255,214,140';
+    gr = g.createRadialGradient(w / 2, h * 0.6, 0, w / 2, h * 0.6, w * 0.6);
+    gr.addColorStop(0, `rgba(${warm},0.42)`); gr.addColorStop(0.5, `rgba(${warm},0.12)`); gr.addColorStop(1, `rgba(${warm},0)`);
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    // the spotlight cone from above
+    gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, `rgba(${warm},0.34)`); gr.addColorStop(1, `rgba(${warm},0.04)`);
+    g.fillStyle = gr;
+    g.beginPath(); g.moveTo(w / 2 - 14, 0); g.lineTo(w / 2 + 14, 0); g.lineTo(w / 2 + w * 0.36, h); g.lineTo(w / 2 - w * 0.36, h); g.closePath(); g.fill();
+    // a mossy stone stage
+    const sy = h - 14;
+    gr = g.createLinearGradient(0, sy, 0, h);
+    gr.addColorStop(0, '#5c5076'); gr.addColorStop(1, '#2a2238');
+    g.fillStyle = gr; g.fillRect(0, sy, w, h - sy);
+    g.strokeStyle = 'rgba(16,6,26,0.6)'; g.lineWidth = 0.6;
+    for (let x = R() * 10; x < w; x += 12 + R() * 10) { g.beginPath(); g.moveTo(x, sy + 1); g.lineTo(x, sy + 7); g.moveTo(x + 6, sy + 7); g.lineTo(x + 6, h); g.stroke(); }
+    g.beginPath(); g.moveTo(0, sy + 7); g.lineTo(w, sy + 7); g.stroke();
+    gr = g.createRadialGradient(w / 2, sy, 0, w / 2, sy, w * 0.45);
+    gr.addColorStop(0, `rgba(${warm},0.35)`); gr.addColorStop(1, `rgba(${warm},0)`);
+    g.fillStyle = gr; g.fillRect(0, sy, w, h - sy);
+    moss(g, -4, sy, w + 8, R, 0.85);
+    // vignette
+    gr = g.createRadialGradient(w / 2, h * 0.55, h * 0.4, w / 2, h * 0.55, w * 0.62);
+    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.6)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.restore();
+  });
+  const rayG = {};
+  function rayGrad(c, boss) {
+    const k = boss ? 1 : 0;
+    if (!rayG[k]) {
+      const col = boss ? '255,110,80' : '255,224,150';
+      const gr = c.createRadialGradient(0, 0, 6, 0, 0, 100);
+      gr.addColorStop(0, `rgba(${col},0.46)`); gr.addColorStop(0.5, `rgba(${col},0.17)`); gr.addColorStop(1, `rgba(${col},0)`);
+      rayG[k] = gr;
+    }
+    return rayG[k];
+  }
+  const spotFrameE = (w, h) => cached(`spotfr:${w}x${h}`, w + 12, h + 12, (g) => {
+    const R = rng(w * 3 + h * 7), M = 6;
+    rr(g, 1, 1, w + 10, h + 10, 8);
+    const gr = g.createLinearGradient(0, 1, 0, h + 11);
+    gr.addColorStop(0, PAL.rim[0]); gr.addColorStop(0.2, PAL.rim[1]); gr.addColorStop(1, PAL.rim[2]);
+    g.fillStyle = gr; g.fill();
+    g.save(); rr(g, 1, 1, w + 10, h + 10, 8); g.clip();
+    for (let by = 1, row = 0; by < h + 11; by += 5, row++) {
+      for (let bx = 1 - (row % 2 ? 6 : 0) - R() * 4; bx < w + 11;) {
+        const bw = 8 + R() * 10;
+        g.fillStyle = R() < 0.5 ? 'rgba(255,240,255,0.10)' : 'rgba(20,8,30,0.14)'; g.fillRect(bx, by, bw, 5);
+        g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(bx + 0.4, by + 0.3, bw - 0.8, 0.5);
+        g.fillStyle = 'rgba(16,6,26,0.45)'; g.fillRect(bx + bw - 0.6, by + 0.3, 0.6, 4.4);
+        bx += bw;
+      }
+    }
+    g.restore();
+    g.save(); g.globalCompositeOperation = 'destination-out'; rr(g, M, M, w, h, 5); g.fill(); g.restore();
+    rr(g, 1.5, 1.5, w + 9, h + 9, 7.5); g.lineWidth = 1.1; g.strokeStyle = PAL.line; g.stroke();
+    rr(g, M, M, w, h, 5); g.lineWidth = 1.2; g.strokeStyle = '#08040e'; g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.3)'; g.lineWidth = 0.5;
+    g.beginPath(); g.moveTo(9, 2.3); g.lineTo(w + 3, 2.3); g.moveTo(M + 5, h + M + 0.9); g.lineTo(w + M - 5, h + M + 0.9); g.stroke();
+    moss(g, 4, 1.5, w + 4, R, 0.8);
+    crystals(g, 1, 1, w + 10, h + 10, 'tl tr bl br', 0.62);
+  });
+  // Crisp card portraits straight from the painted frames (the in-game variants are built for
+  // ~12 px tall actors and go soft at 4x): dark outline plus a warm spotlight rim on top.
+  function portraitE(key, dh) {
+    const im = G.IMG && G.IMG[key];
+    if (!im || !im.width) return null;
+    dh = Math.round(dh * 4) / 4;
+    const dw = Math.round((dh * im.width / im.height) * 4) / 4, P = 2;
+    return cached(`por:${key}:${dh}`, dw + P * 2, dh + P * 2, (g, cw, ch, s) => {
+      const bw = Math.max(1, Math.round(dw * s)), bh = Math.max(1, Math.round(dh * s));
+      const body = mk(bw, bh), bg = body.getContext('2d');
+      bg.imageSmoothingQuality = 'high'; bg.drawImage(im, 0, 0, bw, bh);
+      const sil = mk(bw, bh), sg = sil.getContext('2d');
+      sg.drawImage(body, 0, 0); sg.globalCompositeOperation = 'source-in'; sg.fillStyle = '#1b0b24'; sg.fillRect(0, 0, bw, bh);
+      const lit = mk(bw, bh), lg = lit.getContext('2d');
+      lg.drawImage(body, 0, 0); lg.globalCompositeOperation = 'source-in';
+      const gr = lg.createLinearGradient(0, 0, 0, bh);
+      gr.addColorStop(0, 'rgba(255,240,200,0.5)'); gr.addColorStop(0.35, 'rgba(255,220,160,0)');
+      lg.fillStyle = gr; lg.fillRect(0, 0, bw, bh);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      const o = Math.max(1, 0.75 * s), ox = Math.round(P * s), oy = Math.round(P * s);
+      for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; g.drawImage(sil, ox + Math.cos(a) * o, oy + Math.sin(a) * o); }
+      g.drawImage(body, ox, oy); g.drawImage(lit, ox, oy);
+    });
+  }
+  function portrait(type, t) {
+    const I = G.IMG || {}, base = type === 'mini' ? 'blob' : type;
+    if (!I[base]) return null;
+    const fly = base === 'sting' || base === 'bat', set = fly ? 'fly' : 'walk';
+    const ref = I[`${base}_${base === 'blob' ? 'walk2' : set + '1'}`];
+    let key = base, im = I[base];
+    if (ref && I[`${base}_${set}4`]) { key = `${base}_${set}${(Math.floor(t * (fly ? 12 : 7)) % 4) + 1}`; im = I[key]; }
+    const rh = ref && key !== base ? ref.height : im.height;
+    const H0 = clamp(rh * 0.42, 30, 52);
+    const e = portraitE(key, (H0 * im.height) / rh);
+    return e && { e };
+  }
+  // danger rating (skulls) and how-to-beat chips per creature
+  const THREAT = {
+    grub: { d: 1, chips: [['arrow', 'CRAWLS DOWN'], ['bonk', 'BONK, THEN KICK']] },
+    quill: { d: 2, chips: [['spike', 'SPIKY'], ['bonk', 'BONK IT TWICE']] },
+    sting: { d: 2, chips: [['wing', 'FLIES'], ['bonk', 'BONK ON LANDING']] },
+    mole: { d: 2, chips: [['dig', 'BURROWS'], ['eye', 'HIT IT SURFACED']] },
+    rime: { d: 2, chips: [['flake', 'ICES LEDGES'], ['bonk', 'ONE BONK']] },
+    bat: { d: 3, chips: [['dive', 'DIVE-BOMBS'], ['bonk', 'BONK ITS PERCH']] },
+    blob: { d: 3, chips: [['split', 'SPLITS IN TWO'], ['hourglass', 'KICK IT FAST']] },
+    boss: { d: 3, chips: [['crackOn', 'CRACK ITS SHELL'], ['star', 'KICK THE BELLY']] },
+  };
+
+
+  // The KNOCKOUT lives in the top band (under the HUD, above y 63) so the boss stays in view.
+  const KO_Y = 38, KO_FLOOR = 63, KW = 330, KH = 64;
+  const koE = () => cached('kosplash', KW, KH, (g2) => {
+    ribbon(g2, KW / 2, KH / 2, 236, 24, 'red', 1);
+    g2.save(); g2.translate(KW / 2, KH / 2 - 0.5); g2.rotate(-0.035);
+    T(g2, 'KNOCKOUT!', 0, 0, 34, ST.koS, 'center');
     g2.restore();
   });
-  const KW = 350, KH = 100;
-  const koE = () => cached('kosplash', KW, KH, (g2) => {
-    ribbon(g2, KW / 2, KH / 2 + 3, 262, 36, 'red', 1);
-    g2.save(); g2.translate(KW / 2, KH / 2); g2.rotate(-0.045);
-    T(g2, 'KNOCKOUT!', 0, 0, 42, ST.ko, 'center');
+  // a flat sunburst fanned out sideways behind the ribbon, softly masked to the band; two frames
+  // half a ray apart cross-fade so it shimmers without any per-frame gradient work
+  const RW = 440, RH = 52, ROX = 220, ROY = 26;
+  const koRaysE = (ph) => cached(`korays:${ph}`, RW, RH, (g2) => {
+    g2.save(); g2.translate(ROX, ROY);
+    const gr = g2.createRadialGradient(0, 0, 4, 0, 0, 225);
+    gr.addColorStop(0, 'rgba(255,236,150,1)'); gr.addColorStop(0.45, 'rgba(255,190,70,0.8)'); gr.addColorStop(1, 'rgba(255,120,40,0)');
+    g2.fillStyle = gr;
+    const n = 22;
+    for (let i = 0; i < n; i++) { const a0 = ((i + ph * 0.5) / n) * TAU; g2.beginPath(); g2.moveTo(0, 0); g2.arc(0, 0, 230, a0, a0 + TAU / (n * 2.2)); g2.closePath(); g2.fill(); }
     g2.restore();
+    g2.globalCompositeOperation = 'destination-in';
+    g2.save(); g2.translate(ROX, ROY); g2.scale(1, 0.12);
+    const m = g2.createRadialGradient(0, 0, 0, 0, 0, ROX);
+    m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(0.7, 'rgba(0,0,0,0.85)'); m.addColorStop(1, 'rgba(0,0,0,0)');
+    g2.fillStyle = m; g2.fillRect(-ROX, -ROY / 0.12, RW, RH / 0.12);
+    g2.restore();
+  });
+  const koStampE = () => cached('kosplashStamp', 22, 13, (g2) => {
+    g2.translate(11, 6.5); g2.rotate(-0.14);
+    rr(g2, -9.5, -5, 19, 10, 2.5); g2.fillStyle = '#c8203c'; g2.fill();
+    g2.lineWidth = 1; g2.strokeStyle = PAL.line; g2.stroke();
+    rr(g2, -8.3, -3.8, 16.6, 7.6, 1.6); g2.lineWidth = 0.55; g2.strokeStyle = '#ffd0c0'; g2.stroke();
+    T(g2, 'K.O.', 0, 0.1, 6.5, ST.ribbon, 'center');
+  });
+  // PHASE banner: a torn crimson strip across the screen behind the title
+  const phaseBandE = () => cached('phaseband', W, 56, (g2) => {
+    const R = rng(4242), top = [], bot = [];
+    for (let x = -3; x <= W + 6; x += 5) { top.push([x, 7 + R() * 3.5]); bot.push([x, 49 - R() * 3.5]); }
+    const edge = (pts) => pts.forEach(([x, y], i) => (i ? g2.lineTo(x, y) : g2.moveTo(x, y)));
+    g2.beginPath(); edge(top); for (let i = bot.length - 1; i >= 0; i--) g2.lineTo(bot[i][0], bot[i][1]); g2.closePath();
+    const gr = g2.createLinearGradient(0, 7, 0, 49);
+    gr.addColorStop(0, 'rgba(46,4,14,0.93)'); gr.addColorStop(0.5, 'rgba(84,10,24,0.94)'); gr.addColorStop(1, 'rgba(34,2,10,0.93)');
+    g2.fillStyle = gr; g2.fill();
+    g2.save(); g2.clip();
+    for (let i = 0; i < 70; i++) { g2.fillStyle = R() < 0.5 ? 'rgba(255,90,60,0.10)' : 'rgba(0,0,0,0.25)'; g2.fillRect(R() * W, 8 + R() * 40, 2 + R() * 10, 0.5 + R() * 0.8); }
+    g2.restore();
+    g2.lineJoin = 'round';
+    for (const pts of [top, bot]) {
+      g2.beginPath(); edge(pts); g2.lineWidth = 2.2; g2.strokeStyle = PAL.line; g2.stroke();
+      g2.beginPath(); edge(pts); g2.lineWidth = 0.9; g2.strokeStyle = '#ff4a3a'; g2.stroke();
+    }
+    for (let i = 0; i < 26; i++) { g2.fillStyle = R() < 0.5 ? '#ffb45a' : '#ff5a3a'; g2.globalAlpha = 0.5 + R() * 0.5; g2.fillRect(R() * W, 9 + R() * 38, 0.9, 0.9); }
+    g2.globalAlpha = 1;
   });
   const P_BOSS = { rim: 2.2, r: 5, mossK: 0.55, crystals: 'tl tr', ck: 0.5, face: ['#3a2040', '#1e1024'] };
   const P_HUD_L = { rim: 2, r: 4, mossK: 0.55, crystals: 'tl', ck: 0.45 };
@@ -471,6 +824,63 @@
     c.globalAlpha = a0;
   }
 
+  const menuHaloE = (w, h) => cached(`mhalo:${w}x${h}`, w + 88, h + 72, (g) => {
+    const cw = w + 88, cy = 36 + h / 2 + 4;
+    g.save(); g.translate(cw / 2, cy); g.scale(1, (h + 44) / (w + 70));
+    let gr = g.createRadialGradient(0, 0, 0, 0, 0, (w + 70) / 2);
+    gr.addColorStop(0, 'rgba(6,2,12,0.8)'); gr.addColorStop(0.62, 'rgba(6,2,12,0.55)'); gr.addColorStop(1, 'rgba(6,2,12,0)');
+    g.fillStyle = gr; g.fillRect(-cw, -cw, cw * 2, cw * 2); g.restore();
+    for (const [x, col] of [[44, '98,230,212'], [w + 44, '200,140,242']]) {
+      gr = g.createRadialGradient(x, 38, 0, x, 38, 30);
+      gr.addColorStop(0, `rgba(${col},0.32)`); gr.addColorStop(1, `rgba(${col},0)`);
+      g.fillStyle = gr; g.fillRect(x - 30, 8, 60, 60);
+    }
+  });
+
+  // ------------------------------------------------------------------ combo readout parts
+  const COMBO_SZ = [0, 17, 20, 23];
+  const COMBO_ST = [
+    null,
+    { f: 'h', fill: ['#fffbe0', '#ffd34a', '#ff9a1a'], ol: '#2c0f12', shine: true, olw: 1.9, sh: 1.5 },
+    { f: 'h', fill: ['#fff4c0', '#ff9a2a', '#ff4a1a'], ol: '#2b0610', shine: true, olw: 2, sh: 1.6, glow: 'rgba(255,110,30,0.8)' },
+    { f: 'h', fill: ['#ffffff', '#ffc040', '#ff1a46'], ol: '#2b0610', shine: true, olw: 2.1, sh: 1.7, glow: 'rgba(255,40,60,0.95)' },
+  ];
+  const COMBO_HOT = [null, '#ffd34a', '#ff8a2a', '#ff3a4a'];
+  ST.comboLab = { f: 'h', fill: ['#fff3c4', '#ffcf5a'], ol: INK, sh: 0.8 };
+  const comboGlowE = (tier) => cached(`cglow:${tier}`, 48, 48, (g) => {
+    const col = ['', '255,200,70', '255,130,40', '255,60,70'][tier];
+    const gr = g.createRadialGradient(24, 24, 0, 24, 24, 24);
+    gr.addColorStop(0, `rgba(${col},0.95)`); gr.addColorStop(0.45, `rgba(${col},0.35)`); gr.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = gr; g.fillRect(0, 0, 48, 48);
+  });
+  // a pennant-shaped plaque: rounded at the screen edge, pointing into the arena
+  const comboPlaqueE = (w, h, tier, flip) => cached(`cplq:${w}x${h}:${tier}:${flip ? 1 : 0}`, w + 8, h + 8, (g, cw, ch, s) => {
+    const M = 4, r = 5, tip = h * 0.42;
+    if (flip) { g.translate(cw, 0); g.scale(-1, 1); }
+    const path = (i) => {
+      const x = M + i, y = M + i, ww = w - i * 2, hh = h - i * 2, rr2 = Math.max(1, r - i);
+      g.beginPath(); g.moveTo(x + rr2, y); g.lineTo(x + ww - tip, y); g.lineTo(x + ww, y + hh / 2); g.lineTo(x + ww - tip, y + hh);
+      g.lineTo(x + rr2, y + hh); g.arcTo(x, y + hh, x, y + hh - rr2, rr2); g.lineTo(x, y + rr2); g.arcTo(x, y, x + rr2, y, rr2); g.closePath();
+    };
+    g.save(); g.shadowColor = 'rgba(0,0,0,0.7)'; g.shadowBlur = 3 * s; g.shadowOffsetY = 1.2 * s;
+    path(0); g.fillStyle = PAL.line; g.fill(); g.restore();
+    const hot = COMBO_HOT[tier];
+    path(0.5); g.fillStyle = mix(hot, '#000000', 0.25); g.fill();
+    const face = [null, ['#3c2448', '#170b20'], ['#4a1c2c', '#1a0a14'], ['#5c1222', '#1e060c']][tier];
+    const gr = g.createLinearGradient(0, M, 0, M + h);
+    gr.addColorStop(0, face[0]); gr.addColorStop(1, face[1]);
+    path(1.8); g.fillStyle = gr; g.fill();
+    g.save(); path(1.8); g.clip();
+    g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(M, M + 1.8, w, h * 0.3);
+    g.restore();
+    path(0.5); g.lineWidth = 1; g.strokeStyle = PAL.line; g.stroke();
+    path(1.8); g.lineWidth = 0.6; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.stroke();
+    g.strokeStyle = mix(hot, '#ffffff', 0.45); g.lineWidth = 0.5;
+    g.beginPath(); g.moveTo(M + r, M + 0.9); g.lineTo(M + w - tip - 0.5, M + 0.9); g.stroke();
+    // a crystal stud on the rounded end
+    shard(g, M + 1.5, M + h * 0.62, -0.5, 7.5, 3, tier >= 3 ? PAL.purple : PAL.teal);
+  });
+
   // ------------------------------------------------------------------ icons
   function imgIcon(name, h) {
     const im = G.IMG && G.IMG[name];
@@ -493,6 +903,16 @@
     g.beginPath(); g.moveTo(-2, -3.2); g.lineTo(-1, -1.2); g.lineTo(-2.2, 0.6); g.moveTo(2.6, -2.8); g.lineTo(3.4, -0.8); g.stroke();
     g.fillStyle = 'rgba(255,255,255,0.45)'; g.beginPath(); g.ellipse(-2.4, -2.6, 2, 0.8, -0.3, 0, TAU); g.fill();
     g.restore();
+  }
+  function skullIcon(g, w, h, bone, eyes) {
+    const cx = w / 2;
+    g.beginPath(); g.arc(cx, h * 0.42, w * 0.42, Math.PI * 0.82, Math.PI * 2.18);
+    g.lineTo(cx + w * 0.25, h * 0.95); g.lineTo(cx - w * 0.25, h * 0.95); g.closePath();
+    g.lineWidth = 1; g.strokeStyle = PAL.line; g.stroke(); g.fillStyle = bone; g.fill();
+    g.fillStyle = eyes;
+    for (const dx of [-0.17, 0.17]) { g.beginPath(); g.ellipse(cx + w * dx, h * 0.46, w * 0.12, h * 0.13, 0, 0, TAU); g.fill(); }
+    g.strokeStyle = PAL.line; g.lineWidth = 0.5;
+    g.beginPath(); for (const dx of [-0.1, 0, 0.1]) { g.moveTo(cx + w * dx, h * 0.78); g.lineTo(cx + w * dx, h * 0.95); } g.stroke();
   }
   const PROC = {
     heart(g, w, h) {
@@ -589,15 +1009,80 @@
     crackOff(g, w, h) {
       shard(g, w / 2, h - 0.6, 0, h - 1.4, w * 0.62, ['#5a4c70', '#3c3052', '#2a2040', '#1a1428']);
     },
+    // threat-card chips
+    skull(g, w, h) { skullIcon(g, w, h, '#f4ead8', '#d8203c'); },
+    skullOff(g, w, h) { skullIcon(g, w, h, '#4a3e5c', '#241a30'); },
+    bonk(g, w, h) {
+      g.fillStyle = '#8f84a8'; rr(g, w * 0.08, 0.6, w * 0.84, h * 0.2, 1); g.fill(); g.lineWidth = 0.9; g.strokeStyle = PAL.line; g.stroke();
+      g.strokeStyle = '#fff3c4'; g.lineWidth = 0.7; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(w * 0.2, h * 0.36); g.lineTo(w * 0.08, h * 0.46); g.moveTo(w * 0.8, h * 0.36); g.lineTo(w * 0.92, h * 0.46); g.stroke();
+      g.beginPath(); g.moveTo(w / 2, h * 0.27); g.lineTo(w * 0.84, h * 0.62); g.lineTo(w * 0.62, h * 0.62); g.lineTo(w * 0.62, h * 0.97);
+      g.lineTo(w * 0.38, h * 0.97); g.lineTo(w * 0.38, h * 0.62); g.lineTo(w * 0.16, h * 0.62); g.closePath();
+      g.lineWidth = 1.1; g.strokeStyle = PAL.line; g.stroke();
+      const gr = g.createLinearGradient(0, h * 0.27, 0, h); gr.addColorStop(0, '#fff3b0'); gr.addColorStop(1, '#f09a1a');
+      g.fillStyle = gr; g.fill();
+    },
+    dive(g, w, h) {
+      g.setLineDash([1.2, 1]); g.strokeStyle = '#ff9a8a'; g.lineWidth = 0.8;
+      g.beginPath(); g.moveTo(w / 2, 0.5); g.lineTo(w / 2, h * 0.3); g.stroke(); g.setLineDash([]);
+      g.beginPath(); g.moveTo(w / 2, h * 0.97); g.lineTo(w * 0.86, h * 0.58); g.lineTo(w * 0.63, h * 0.58); g.lineTo(w * 0.63, h * 0.3);
+      g.lineTo(w * 0.37, h * 0.3); g.lineTo(w * 0.37, h * 0.58); g.lineTo(w * 0.14, h * 0.58); g.closePath();
+      g.lineWidth = 1.1; g.strokeStyle = PAL.line; g.stroke(); g.fillStyle = '#ff5a4a'; g.fill();
+    },
+    wing(g, w, h) {
+      g.beginPath(); g.moveTo(w * 0.1, h * 0.85);
+      g.bezierCurveTo(w * 0.05, h * 0.3, w * 0.5, h * 0.05, w * 0.95, h * 0.1);
+      g.bezierCurveTo(w * 0.85, h * 0.32, w * 0.8, h * 0.38, w * 0.68, h * 0.42);
+      g.bezierCurveTo(w * 0.72, h * 0.55, w * 0.62, h * 0.62, w * 0.5, h * 0.64);
+      g.bezierCurveTo(w * 0.5, h * 0.78, w * 0.36, h * 0.86, w * 0.1, h * 0.85); g.closePath();
+      g.lineWidth = 1.1; g.strokeStyle = PAL.line; g.stroke(); g.fillStyle = '#eef4ff'; g.fill();
+      g.strokeStyle = '#9ab0d8'; g.lineWidth = 0.6; g.beginPath(); g.moveTo(w * 0.2, h * 0.74); g.lineTo(w * 0.62, h * 0.3); g.stroke();
+    },
+    spike(g, w, h) {
+      g.beginPath(); g.moveTo(w * 0.04, h * 0.95);
+      for (let i = 0; i < 3; i++) { g.lineTo(w * (0.18 + i * 0.32), h * 0.08); g.lineTo(w * (0.34 + i * 0.32), h * 0.95); }
+      g.closePath(); g.lineWidth = 1.1; g.strokeStyle = PAL.line; g.stroke();
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#f4dcff'); gr.addColorStop(1, '#8a4bc8'); g.fillStyle = gr; g.fill();
+    },
+    flake(g, w, h) {
+      g.save(); g.translate(w / 2, h / 2); g.lineCap = 'round';
+      for (const [lw, col] of [[2.4, PAL.line], [1.1, '#bff4ff']]) {
+        g.lineWidth = lw; g.strokeStyle = col; g.beginPath();
+        for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI + Math.PI / 2; g.moveTo(Math.cos(a) * h * 0.44, Math.sin(a) * h * 0.44); g.lineTo(-Math.cos(a) * h * 0.44, -Math.sin(a) * h * 0.44); }
+        g.stroke();
+      }
+      g.restore();
+    },
+    split(g, w, h) {
+      for (const [bx, r] of [[w * 0.3, h * 0.3], [w * 0.74, h * 0.22]]) {
+        g.beginPath(); g.arc(bx, h * 0.92 - r, r, Math.PI, 0); g.lineTo(bx + r, h * 0.92); g.lineTo(bx - r, h * 0.92); g.closePath();
+        g.lineWidth = 1; g.strokeStyle = PAL.line; g.stroke(); g.fillStyle = '#7de0b8'; g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillRect(bx - r * 0.5, h * 0.92 - r * 1.4, r * 0.4, r * 0.3);
+      }
+      g.strokeStyle = '#fff3c4'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(w * 0.52, h * 0.1); g.lineTo(w * 0.48, h * 0.35); g.lineTo(w * 0.55, h * 0.45); g.stroke();
+    },
+    dig(g, w, h) {
+      g.beginPath(); g.ellipse(w / 2, h * 0.92, w * 0.46, h * 0.5, 0, Math.PI, 0); g.closePath();
+      g.lineWidth = 1; g.strokeStyle = PAL.line; g.stroke(); g.fillStyle = '#9a6a3a'; g.fill();
+      g.beginPath(); g.ellipse(w / 2, h * 0.86, w * 0.2, h * 0.14, 0, 0, TAU); g.fillStyle = '#1a0c08'; g.fill();
+      g.fillStyle = '#c89a5a'; g.fillRect(w * 0.2, h * 0.6, 1.2, 0.9); g.fillRect(w * 0.7, h * 0.55, 1, 0.8);
+    },
+    eye(g, w, h) {
+      g.beginPath(); g.moveTo(w * 0.04, h / 2); g.quadraticCurveTo(w / 2, -h * 0.05, w * 0.96, h / 2); g.quadraticCurveTo(w / 2, h * 1.05, w * 0.04, h / 2); g.closePath();
+      g.lineWidth = 1.1; g.strokeStyle = PAL.line; g.stroke(); g.fillStyle = '#fff6e8'; g.fill();
+      g.beginPath(); g.arc(w / 2, h / 2, h * 0.24, 0, TAU); g.fillStyle = '#2a1838'; g.fill();
+      g.fillStyle = '#fff'; g.fillRect(w / 2 - h * 0.12, h / 2 - h * 0.14, h * 0.1, h * 0.1);
+    },
   };
   const picon = (name, h, w = h) => cached(`pi:${name}:${w}x${h}`, w, h, (g, cw, ch) => PROC[name](g, cw, ch));
+  const ICON_W = { spring: 1.15, heavy: 1.15, arrow: 1.15, crown: 1.15, hourglass: 0.8, flag: 0.8, wing: 1.25, dig: 1.25, eye: 1.35, split: 1.3, skull: 0.9, skullOff: 0.9, spike: 1.2 };
   // draw an icon with its vertical centre at y; returns its width
   function icon(c, name, x, y, h, align, alpha) {
     let e;
     if (name === 'coin') e = imgIcon('coin', h) || picon('coin', h);
     else if (name === 'quake') e = imgIcon('quake', h) || picon('quake', h, h * 0.9);
     else if (name === 'bubble' || name === 'gem_swift' || name === 'gem_mega' || name === 'gem_quake' || name === 'grub') e = imgIcon(name, h) || picon('star', h);
-    else e = picon(name, h, name === 'spring' || name === 'heavy' || name === 'arrow' || name === 'crown' ? h * 1.15 : name === 'hourglass' || name === 'flag' ? h * 0.8 : h);
+    else e = picon(name, h, h * (ICON_W[name] || 1));
     const lx = align === 'center' ? x - e.w / 2 : align === 'right' ? x - e.w : x;
     const a0 = c.globalAlpha;
     if (alpha != null) c.globalAlpha = a0 * alpha;
@@ -850,7 +1335,8 @@
         const first = placed.find((p) => hits(b, p));
         if (!first) { placed.push(b); continue; }
         let side = Math.sign((b.x0 + b.x1) - (first.x0 + first.x1)) || (o.x > W / 2 ? -1 : 1);
-        let dx = 0, dy = -Math.min(7, (b.y1 - b.y0) * 0.6), flips = 0;
+        // a step up too: its centre ends at least 9 px above the newcomer's
+        let dx = 0, dy = Math.min(-5, (first.y0 + first.y1) / 2 - 9 - (b.y0 + b.y1) / 2), flips = 0;
         for (let it = 0; it < 8; it++) {
           const bb = { x0: b.x0 + dx, x1: b.x1 + dx, y0: b.y0 + dy, y1: b.y1 + dy };
           const p = placed.find((q) => hits(bb, q));
@@ -879,9 +1365,10 @@
       if (this._warm) return;
       this._warm = true;
       const jobs = [
-        shadeE, koRaysE, koE,
-        () => panelE(236, 160), () => panelE(236, 171), () => panelE(286, 228), () => panelE(172, 104),
-        () => panelE(424, 226), () => panelE(240, 134), () => panelE(252, 190), () => panelE(262, 18, P_BOSS),
+        shadeE, () => koRaysE(0), () => koRaysE(1), koE, koStampE, phaseBandE,
+        () => panelE(286, 228), () => panelE(172, 104),
+        () => panelE(424, 226), () => panelE(262, 18, P_BOSS), () => tabletE(240, 134, 'cracked'), () => tabletE(252, 212, 'arch'),
+        () => tabletE(250, 176, 'slab'), () => tabletE(250, 186, 'slab'), crownEmblemE, chainE, () => menuHaloE(164, 106),
       ];
       const next = () => {
         const job = jobs.shift();
@@ -901,7 +1388,7 @@
       const b = g.boss;
       const ko = !!(b && b.state === 'dying');
       const phaseEl = trk.phaseAt != null && b && !ko ? g.t - trk.phaseAt : 9;
-      const PHASE_T = 1.7;
+      const PHASE_T = 2.2;
       const intro = g.state === 'play' && g.bannerT > 0 && !!g.def;
       // the KNOCKOUT owns the screen: score pops from the killing blow stay hidden under it
       if (!ko) this.drawFloaters(c);
@@ -910,21 +1397,22 @@
       if (g.state === 'shop') this.shade(c, 1, 0.12);
       if (g.paused && g.state === 'play') this.shade(c, 1);
       if (g.state === 'gameover') this.shade(c, 0.15 + 0.85 * clamp((g.goT || 0) / 0.4, 0, 1));
-      if (g.state === 'victory') this.shade(c, 0.1 + 0.9 * clamp((g.victoryT || 0) / 0.4, 0, 1));
+      if (g.state === 'victory') {
+        this.shade(c, 0.1 + 0.9 * clamp((g.victoryT || 0) / 0.4, 0, 1));
+        // confetti falls behind the HUD and the results tablet, never across their text
+        if (G.FX.drawCelebration) G.FX.drawCelebration(c);
+      }
+      if (g.state === 'card') this.drawCard(c); // its chains hang from behind the HUD
       this.drawHUD(c);
       if (intro) this.drawWaveIntro(c);
       if (g.state === 'clear' && g.def) this.drawClear(c);
       if (ko) this.drawKnockout(c, b);
-      else if (phaseEl < PHASE_T && g.state === 'play') this.banner(c, phaseEl, PHASE_T - phaseEl, `PHASE ${ROMAN[trk.phaseN - 1] || trk.phaseN}`, ST.red, 'GORGEMAW IS ENRAGED!', 'red', { size: 20, y: 58 });
+      else if (phaseEl < PHASE_T && g.state === 'play') this.drawPhase(c, phaseEl, PHASE_T - phaseEl);
       if (g.toastT > 0 && g.toast) this.drawToast(c);
-      if (g.state === 'card') this.drawCard(c);
       if (g.state === 'shop') this.drawShop(c);
       if (g.paused) this.drawPause(c);
       if (g.state === 'gameover') this.drawGameOver(c);
-      if (g.state === 'victory') {
-        this.drawVictory(c);
-        if (G.FX.drawCelebration) G.FX.drawCelebration(c); // confetti falls in front of the results panel
-      }
+      if (g.state === 'victory') this.drawVictory(c);
     },
     dim(c, a) { if (a <= 0) return; c.fillStyle = `rgba(8,4,16,${a})`; c.fillRect(0, 0, W, H); },
     // dim + vignette in one cached full-resolution layer, blitted 1:1 (a live radial gradient
@@ -1050,16 +1538,25 @@
       const dying = d.boss && g.boss && g.boss.state === 'dying';
       const slain = d.boss && !dying && (trk.slain || g.bossSlain && !g.boss || g.state === 'victory');
       if (g.state === 'shop') return ['GLIMMER SHOP', ST.gold];
-      if (dying) return ['KNOCKOUT!', ST.gold];
+      if (dying) return ['HOLLOW KING', ST.red, true];
       if (d.boss) return slain ? ['REALM CLEARED', ST.green] : ['HOLLOW KING', ST.red];
       if (d.bonus) return ['BONUS ROUND', ST.gold];
       return [`WAVE ${g.wave + 1}/${G.WAVES.length}`, ST.white];
     },
     centerPlate(c, two) {
       const g = G.Game, lives = Math.max(0, g.lives | 0);
-      const [wlab, wst] = this.waveLabel();
+      const [wlab, wst, stamp] = this.waveLabel();
       const items = [];
-      items.push({ w: tw(wlab, 8.5, wst), d: (x, cy) => T(c, wlab, x, cy, 8.5, wst, 'left') });
+      items.push({
+        w: tw(wlab, 8.5, wst) + (stamp ? 23 : 0),
+        d: (x, cy) => {
+          const w0 = T(c, wlab, x, cy, 8.5, wst, 'left', stamp ? 0.75 : 1);
+          if (stamp) {
+            const k = 1 + 0.08 * Math.max(0, Math.sin(g.t * 6)), e = koStampE();
+            c.drawImage(e.cv, x + w0 + 13 - 11 * k, cy - 6.5 * k, 22 * k, 13 * k);
+          }
+        },
+      });
       const nh = lives === 0 ? 1 : Math.min(lives, 5);
       const extra = lives > 5 ? `x${lives}` : '';
       items.push({
@@ -1122,7 +1619,7 @@
       const lw = tw('COMBO', 7.5, ST.comboLab), mw = tw('x8', size, st);
       const pw = Math.ceil(lw + mw + 19), ph = 21, cy = 32, py = cy - ph / 2;
       const px = right ? W - 4 - pw : 4;
-      const lx = right ? px + 12 : px + 7, mx = lx + lw + 3 + mw / 2;
+      const lx = right ? px + 12 : px + 7, mx0 = lx + lw + 3, mx = mx0 + mw / 2;
       const a0 = c.globalAlpha;
       // heat halo behind the multiplier
       const ge = comboGlowE(tier), gr = (size * 1.2 + 3 * tier) * beat * (0.85 + 0.15 * punch);
@@ -1137,7 +1634,7 @@
       c.globalAlpha = a0;
       T(c, 'COMBO', lx, cy + 0.8, 7.5, ST.comboLab, 'left', a);
       const jit = tier >= 3 ? Math.sin(g.t * 47) * 0.6 : 0;
-      T(c, ms, mx + jit, cy - 0.3, size, st, 'center', a, punch * beat);
+      T(c, ms, mx0 + jit, cy - 0.3, size, st, 'left', a, punch * beat); // grows away from the label
       if (tier >= 2) {
         for (let k = 0; k < tier + 1; k++) {
           const ph2 = g.t * 4 + k * 2.1;
@@ -1266,42 +1763,93 @@
       else if (d.bonus) this.banner(c, el, rem, 'BONUS OVER', ST.gold, `GLIMMERS ${g.bonusGot | 0} / ${g.bonusTotal | 0}`, 'gold');
       else this.banner(c, el, rem, 'WAVE CLEAR!', ST.green, trk.flawless ? 'FLAWLESS!  +1000' : d.title, trk.flawless ? 'gold' : 'teal');
     },
+    // KNOCKOUT: drops in from above and slams into the top band with a squash, a sideways
+    // sunburst and a shockwave ring; everything is clipped above KO_FLOOR so the dying boss
+    // (floor or centre ledge) stays fully visible below it.
     drawKnockout(c, b) {
       const g = G.Game;
       const kt = trk.koAt != null && g.t >= trk.koAt ? g.t - trk.koAt : b.t || 0;
-      const SLAM = 0.17;
-      let k;
-      if (kt < SLAM) k = 3.2 - 2.2 * inCubic(kt / SLAM);
-      else { const u = (kt - SLAM) / 0.3; k = u < 1 ? 1 + 0.1 * Math.sin(u * Math.PI * 2.2) * (1 - u) : 1; }
-      const a = clamp(kt / 0.07, 0, 1);
-      const cy = 64;
-      // sunburst, then ribbon + tilted title pre-composited into one cached plate so the
-      // whole splash costs a couple of 1:1 blits once it has landed
-      if (kt > SLAM * 0.6) {
-        const rk = clamp((kt - SLAM * 0.6) / 0.3, 0, 1);
-        const e = koRaysE();
-        const a0 = c.globalAlpha; c.globalAlpha = a0 * rk * (0.75 + 0.25 * Math.sin(g.t * 4));
-        blit(c, e, W / 2 - 140, cy - 75);
+      const SLAM = 0.16;
+      let k = 1, sx = 1, sy = 1, dy = 0;
+      if (kt < SLAM) { const u = inCubic(kt / SLAM); k = 1.55 - 0.55 * u; dy = -52 * (1 - u); } else {
+        const u = (kt - SLAM) / 0.4;
+        if (u < 1) { const d = (1 - u) * Math.cos(u * 10); sx = 1 + 0.13 * d; sy = 1 - 0.2 * d; }
+      }
+      const a = clamp(kt / 0.06, 0, 1);
+      c.save();
+      c.beginPath(); c.rect(0, 0, W, KO_FLOOR); c.clip();
+      const a0 = c.globalAlpha;
+      if (kt > SLAM * 0.7) {
+        const rk = clamp((kt - SLAM * 0.7) / 0.25, 0, 1);
+        const f = (g.t * 0.9) % 1, wob = 0.8 + 0.2 * Math.sin(g.t * 4);
+        const e0 = koRaysE(0), e1 = koRaysE(1);
+        c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = a0 * rk * wob * (1 - f); blit(c, e0, W / 2 - ROX, KO_Y - ROY);
+        c.globalAlpha = a0 * rk * wob * f; blit(c, e1, W / 2 - ROX, KO_Y - ROY);
+        c.globalAlpha = a0; c.globalCompositeOperation = 'source-over';
+      }
+      if (kt > SLAM && kt < SLAM + 0.5) {
+        const u = (kt - SLAM) / 0.5;
+        c.globalAlpha = a0 * (1 - u) * 0.9; c.strokeStyle = '#fff3c0'; c.lineWidth = 3 * (1 - u) + 0.6;
+        c.beginPath(); c.ellipse(W / 2, KO_Y + 2, 120 + u * 150, 13 + u * 11, 0, 0, TAU); c.stroke();
         c.globalAlpha = a0;
       }
-      if (kt > SLAM && kt < SLAM + 0.45) {
-        const u = (kt - SLAM) / 0.45;
-        c.save(); c.globalAlpha = (1 - u) * 0.9; c.strokeStyle = '#fff3c0'; c.lineWidth = 3 * (1 - u) + 0.5;
-        c.beginPath(); c.ellipse(W / 2, cy, 90 + u * 120, 24 + u * 50, 0, 0, TAU); c.stroke(); c.restore();
-      }
       const ke = koE();
-      const a0 = c.globalAlpha; c.globalAlpha = a0 * a;
-      if (k !== 1) {
+      c.globalAlpha = a0 * a;
+      if (k !== 1 || sx !== 1 || dy !== 0) {
         c.imageSmoothingQuality = 'low';
-        c.drawImage(ke.cv, W / 2 - (KW / 2) * k, cy - (KH / 2) * k, KW * k, KH * k);
+        const w = KW * k * sx, h = KH * k * sy;
+        c.drawImage(ke.cv, W / 2 - w / 2, KO_Y + dy - h / 2 + (1 - sy) * 8, w, h);
         c.imageSmoothingQuality = 'high';
-      } else blit(c, ke, W / 2 - KW / 2, cy - KH / 2);
+      } else blit(c, ke, W / 2 - KW / 2, KO_Y - KH / 2);
       c.globalAlpha = a0;
       if (kt > SLAM) {
-        for (let i = 0; i < 8; i++) {
-          const ph = g.t * 3 + i * 0.9;
-          sparkle(c, W / 2 + Math.cos(i * 0.785 + 0.3) * (118 + (i % 3) * 8), cy + Math.sin(i * 0.785 + 0.3) * 30, 3 + 1.5 * Math.sin(ph), 0.6 + 0.4 * Math.sin(ph), '#ffe9a0');
+        for (let i = 0; i < 10; i++) {
+          const ph = g.t * 3 + i * 0.9, side = i % 2 ? 1 : -1;
+          sparkle(c, W / 2 + side * (128 + ((i * 17) % 40)), KO_Y - 14 + ((i * 11) % 30), 3 + 1.5 * Math.sin(ph), 0.6 + 0.4 * Math.sin(ph), i % 3 ? '#ffe9a0' : '#ffffff');
         }
+      }
+      c.restore();
+    },
+    // PHASE II / III: a torn crimson strip wipes across, the title slams in and shudders, the
+    // "GORGEMAW IS ENRAGED!" ribbon unfurls under it
+    drawPhase(c, el, rem) {
+      const g = G.Game;
+      const cy = 50;
+      const outP = rem < 0.3 ? 1 - rem / 0.3 : 0, a = 1 - outP * outP;
+      if (a <= 0) return;
+      const a0 = c.globalAlpha;
+      const bk = outCubic(el / 0.16), byk = 1 - 0.7 * inCubic(outP);
+      const be = phaseBandE();
+      c.globalAlpha = a0 * a;
+      c.drawImage(be.cv, W / 2 - (W / 2) * bk, cy - 28 * byk, W * bk, 56 * byk);
+      // hot flash behind the title on the slam
+      const ge = comboGlowE(3), fl = clamp(1 - (el - 0.14) / 0.5, 0, 1);
+      if (el > 0.1 && fl > 0) { c.globalAlpha = a0 * a * fl; c.drawImage(ge.cv, W / 2 - 110, cy - 34, 220, 64); }
+      c.globalAlpha = a0;
+      const big = `PHASE ${ROMAN[trk.phaseN - 1] || trk.phaseN}`;
+      const SL = 0.16;
+      const tk = el < SL ? 2.3 - 1.3 * inCubic(el / SL) : 1 + 0.06 * Math.max(0, 1 - (el - SL) / 0.3) * Math.sin((el - SL) * 40);
+      const jit = el > SL && el < SL + 0.6 ? (1 - (el - SL) / 0.6) * 1.6 : 0;
+      const jx = Math.sin(el * 83) * jit, jy = Math.cos(el * 71) * jit * 0.6;
+      const bw = tw(big, 30, ST.phase);
+      if (el > SL * 0.5) {
+        const e = cached('sprigRL', 24, 22, (g2) => sprig(g2, 17, 20, -1, PAL.red));
+        const e2 = cached('sprigRR', 24, 22, (g2) => sprig(g2, 7, 20, 1, PAL.red));
+        const fx = bw / 2 + 4, sk = 1.25;
+        c.globalAlpha = a0 * a;
+        c.drawImage(e.cv, W / 2 - fx - 22 * sk + jx, cy - 18 * sk, 24 * sk, 22 * sk);
+        c.drawImage(e2.cv, W / 2 + fx - 2 * sk + jx, cy - 18 * sk, 24 * sk, 22 * sk);
+        c.globalAlpha = a0;
+      }
+      const ribK = outBack((el - 0.22) / 0.3, 1.6) * (1 - 0.6 * inCubic(outP));
+      const sub = 'GORGEMAW IS ENRAGED!', sw = tw(sub, 8.5, ST.ribbon);
+      ribbon(c, W / 2, cy + 18, sw + 28, 15, 'red', ribK, a);
+      if (ribK > 0.55) T(c, sub, W / 2, cy + 18, 8.5, ST.ribbon, 'center', a * clamp((ribK - 0.55) / 0.3, 0, 1));
+      T(c, big, W / 2 + jx, cy - 4 + jy, 30, ST.phase, 'center', a, tk);
+      for (let i = 0; i < 8; i++) {
+        const ph = g.t * 2.6 + i * 1.7, side = i % 2 ? 1 : -1;
+        sparkle(c, W / 2 + side * (bw / 2 + 30 + ((i * 29) % 70)), cy - 14 + ((i * 13) % 26), 2.4 + 1.2 * Math.sin(ph), a * (0.5 + 0.5 * Math.sin(ph)), i % 3 ? '#ff9a6a' : '#ffe0a0');
       }
     },
     drawToast(c) {
@@ -1317,40 +1865,86 @@
     },
 
     // ---------------------------------------------------------------- cards & menus
+    // NEW THREAT card: a wanted-poster slab that drops in on two chains and sways to rest, with
+    // the creature posed in a crystal-framed spotlight window, a danger rating and role chips.
     drawCard(c) {
       const g = G.Game, A = G.Art;
       const type = g.cards[0];
       if (!type) return;
       const isBoss = type === 'boss';
       const def = isBoss ? G.BOSS : G.ENEMIES[type] || G.WISP || {};
-      const lines = wrap(def.tip || '', 7.5, ST.body, 200);
-      const pw = 236, ph = Math.round(160 + (lines.length - 1) * 10.5), px = W / 2 - pw / 2, py = Math.round((H - ph) / 2 + 8);
-      const k = outBack(g.cardT / 0.3, 2);
-      c.save(); c.translate(W / 2, py + ph / 2); c.scale(k, k); c.translate(-W / 2, -(py + ph / 2));
-      panel(c, px, py, pw, ph);
-      // creature window
-      const wx = px + 46, wy = py + 21, ww = pw - 92, wh = 76;
-      well(c, wx, wy, ww, wh, 5, isBoss ? 'rgba(255,90,70,0.32)' : 'rgba(255,200,120,0.28)');
-      c.save(); rr(c, wx + 0.5, wy + 0.5, ww - 1, wh - 1, 5); c.clip();
-      c.fillStyle = 'rgba(0,0,0,0.45)'; c.beginPath(); c.ellipse(W / 2, wy + wh - 11, isBoss ? 40 : 24, 4, 0, 0, TAU); c.fill();
-      const fy = wy + wh - 9;
+      const info = THREAT[type] || { d: 1, chips: [] };
+      const lines = wrap(def.tip || '', 7.5, ST.body, 212);
+      const pw = 250, ph = 176 + (lines.length - 1) * 10;
+      const px = Math.round(W / 2 - pw / 2), py = Math.round((H - ph) / 2 + 9);
+      const ct = g.cardT || 0, sc = scl();
+      // drops in, then swings to rest on its chains (a pure translation keeps every blit 1:1)
+      const drop = Math.round((1 - outBack(ct / 0.45, 1.3)) * -(py + ph + 12) * sc) / sc;
+      const swing = Math.round(7 * Math.sin(ct * 4.4) * Math.exp(-ct * 1.9) * sc) / sc;
+      const CX = 98;
+      for (const sx of [-CX, CX]) chain(c, W / 2 + sx, -8, W / 2 + sx + swing, py + 6 + drop);
+      c.save();
+      c.translate(swing, drop);
+      tablet(c, px, py, pw, ph, 'slab');
+      for (const sx of [-CX, CX]) blit(c, bracketE(), W / 2 + sx - 6, py + 1);
+      // spotlight window
+      const ww = 172, wh = 88, wx = Math.round(W / 2 - ww / 2), wy = py + 17;
+      blit(c, spotBgE(ww, wh, isBoss), wx, wy);
+      c.save(); rr(c, wx + 1, wy + 1, ww - 2, wh - 2, 5); c.clip();
+      // slow-turning light rays: vector wedges with one shared gradient (no rotated image blits)
+      c.save(); c.translate(W / 2, wy + wh * 0.52); c.rotate(g.t * 0.35);
+      c.fillStyle = rayGrad(c, isBoss); c.beginPath();
+      for (let i = 0; i < 14; i++) { const a0 = (i / 14) * TAU; c.moveTo(0, 0); c.arc(0, 0, 100, a0, a0 + TAU / 34); c.closePath(); }
+      c.fill(); c.restore();
+      const fy = wy + wh - 14;
+      c.fillStyle = 'rgba(0,0,0,0.5)'; c.beginPath(); c.ellipse(W / 2, fy + 0.5, isBoss ? 46 : 27, 4.5, 0, 0, TAU); c.fill();
       c.translate(W / 2, fy);
       if (isBoss) {
-        c.scale(0.9, 0.9);
+        c.scale(1.12, 1.12);
         if (A.bossPreview) A.bossPreview(c, g.t);
       } else {
-        const sc = clamp(40 / (def.h || 12), 2.5, 3.2);
-        c.scale(sc, sc);
-        const hover = type === 'sting' || type === 'bat' ? -2.5 - Math.sin(g.t * 3) * 1 : 0;
-        A.enemyPreview(c, type, 0, hover, g.t);
+        // posed: a little hop (or hover) with squash, a slow lean, lit from the spotlight above
+        const fly = type === 'sting' || type === 'bat';
+        const hop = fly ? -6 - Math.sin(g.t * 3) * 2 : -Math.abs(Math.sin(g.t * 3.2)) * 2.2;
+        const sq = fly ? 1 : 1 + 0.05 * Math.sin(g.t * 6.4);
+        c.rotate(0.05 * Math.sin(g.t * 2.1));
+        const pe = portrait(type, g.t);
+        if (pe) {
+          c.scale(2 - sq, sq);
+          c.drawImage(pe.e.cv, -pe.e.w / 2, hop - pe.e.h + 2, pe.e.w, pe.e.h);
+        } else {
+          const sc = clamp(48 / (def.h || 12), 3, 4);
+          c.scale(sc * (2 - sq), sc * sq);
+          A.enemyPreview(c, type, 0, hop / sc, g.t);
+        }
       }
       c.restore();
-      ribbon(c, W / 2, py + 2, 112, 15, 'red', 1);
-      T(c, isBoss ? 'THE BOSS!' : 'NEW THREAT!', W / 2, py + 2.3, 9, ST.ribbon, 'center');
-      T(c, def.name || type.toUpperCase(), W / 2, wy + wh + 14, 17, isBoss ? ST.red : ST.logo, 'center');
-      lines.forEach((l, i) => T(c, l, W / 2, wy + wh + 31 + i * 10.5, 7.5, ST.body, 'center'));
-      if (g.cardT > 0.35) T(c, 'PRESS JUMP', W / 2, py + ph - 12, 7, ST.bodyGold, 'center', clamp((g.cardT - 0.35) / 0.2, 0, 1) * pulse(g.t, 0.6));
-      if (g.cards.length > 1) T(c, `+${g.cards.length - 1} MORE`, px + pw - 12, py + ph - 11, 6, ST.bodyDim, 'right');
+      blit(c, spotFrameE(ww, wh), wx - 6, wy - 6);
+      // danger rating, stamped onto the window's corner
+      const dl = 'DANGER', dw = tw(dl, 5.5, ST.bodyB), sw = dw + 3 * 8 + 12;
+      const dx = wx + ww - sw - 3, dy = wy + wh - 1;
+      blit(c, pillE(sw, 11, '#ff5a4a'), dx - 3, dy - 5.5 - 3);
+      T(c, dl, dx + 6, dy, 5.5, ST.bodyB, 'left');
+      for (let i = 0; i < 3; i++) icon(c, i < info.d ? 'skull' : 'skullOff', dx + 8 + dw + 2 + i * 8, dy, 7, 'center');
+      ribbon(c, W / 2, py + 3, 116, 15, 'red', 1);
+      T(c, isBoss ? 'THE BOSS!' : 'NEW THREAT!', W / 2, py + 3.3, 9, ST.ribbon, 'center');
+      const ny = wy + wh + 15;
+      T(c, def.name || type.toUpperCase(), W / 2, ny, 17, isBoss ? ST.red : ST.logo, 'center');
+      // role chips
+      if (info.chips.length) {
+        const cw = info.chips.map(([, lab]) => Math.ceil(tw(lab, 6.5, ST.bodyB) + 24));
+        let cx = W / 2 - (cw.reduce((a, b) => a + b, 0) + (cw.length - 1) * 5) / 2;
+        const cy = ny + 17;
+        info.chips.forEach(([ic, lab], i) => {
+          blit(c, pillE(cw[i], 13, i ? '#ffd34a' : '#62e6d4'), cx - 3, cy - 6.5 - 3);
+          icon(c, ic, cx + 11, cy, 9, 'center');
+          T(c, lab, cx + 18, cy + 0.2, 6.5, ST.bodyB, 'left');
+          cx += cw[i] + 5;
+        });
+      }
+      lines.forEach((l, i) => T(c, l, W / 2, ny + 33 + i * 10, 7.5, ST.body, 'center'));
+      if (ct > 0.35) T(c, 'PRESS JUMP', W / 2, py + ph - 11, 7, ST.bodyGold, 'center', clamp((ct - 0.35) / 0.2, 0, 1) * pulse(g.t, 0.6));
+      if (g.cards.length > 1) T(c, `+${g.cards.length - 1} MORE`, px + pw - 14, py + ph - 11, 6, ST.bodyDim, 'right');
       c.restore();
     },
     shopIcon(it) {
@@ -1455,6 +2049,8 @@
       T(c, 'BONK  ·  KICK  ·  SURVIVE THE HOLLOW', W / 2, 79, 7.5, ST.bodyB, 'center');
       const opts = ['1 PLAYER', '2 PLAYERS (CO-OP)', 'DIFFICULTY', 'HOW TO PLAY'];
       const pw = 164, ph = 76, px = W / 2 - pw / 2, py = 88;
+      // a soft pool of shadow and two crystal glints seat the menu slab in the open cave
+      blit(c, menuHaloE(pw, ph + 30), px - 44, py - 36);
       panel(c, px, py, pw, ph);
       const sel = clamp(g.menuIdx | 0, 0, 3);
       opts.forEach((o, i) => {
@@ -1546,10 +2142,10 @@
     },
 
     // ---------------------------------------------------------------- end screens
-    newBestBadge(c, x, y, t0, t) {
+    newBestBadge(c, x, y, t0, t, side = 1) {
       const k = outBack((t - t0) / 0.3, 3);
       if (k <= 0) return;
-      c.save(); c.translate(x, y); c.rotate(0.2 + Math.sin(t * 3) * 0.03); c.scale(k, k);
+      c.save(); c.translate(x, y); c.rotate(side * 0.2 + Math.sin(t * 3) * 0.03); c.scale(k, k);
       const e = cached('nbbadge', 60, 30, (g) => {
         const cx = 30, cy = 15;
         g.beginPath();
@@ -1570,7 +2166,7 @@
       const pw = 240, ph = 134, px = W / 2 - pw / 2, py = 66;
       const k = outBack(gt / 0.4, 1.8);
       c.save(); c.translate(W / 2, py + ph / 2); c.scale(k, k); c.translate(-W / 2, -(py + ph / 2));
-      panel(c, px, py, pw, ph);
+      tablet(c, px, py, pw, ph, 'cracked');
       T(c, 'GAME OVER', W / 2, py + 22, 26, ST.red, 'center');
       const wave = g.reachedWave != null ? g.reachedWave : g.wave + 1;
       const title = g.reachedTitle || (g.def && g.def.title) || '';
@@ -1594,32 +2190,42 @@
       const cyy = py + 97;
       c.fillStyle = 'rgba(0,0,0,0.22)'; rr(c, W / 2 - cw / 2 - 6, cyy - 6, cw + 12, 12, 4); c.fill();
       for (const [ic, v] of chips) { cx += icon(c, ic, cx, cyy, 8) + 3; cx += T(c, v, cx, cyy, 6.5, ST.body, 'left') + 10; }
-      if (info.newBest) this.newBestBadge(c, px + pw - 16, py + 8, 0.5, gt);
+      if (info.newBest) this.newBestBadge(c, px + 18, py + 8, 0.5, gt, -1);
       if (gt > 1.0) {
         const a = clamp((gt - 1.0) / 0.25, 0, 1) * pulse(g.t, 0.6);
         T(c, 'PRESS JUMP TO RETRY  ·  ESC FOR TITLE', W / 2, py + ph - 14, 7, ST.bodyGold, 'center', a);
       }
       c.restore();
     },
+    // REALM CLEARED: an arched stone tablet under a crown roundel, the title on a banner draped
+    // across it (overhanging both sides), then the score and the run's stats
     drawVictory(c) {
       const g = G.Game, vt = g.victoryT || 0;
       const info = runInfo();
-      const pw = 252, ph = 190, px = W / 2 - pw / 2, py = 36;
+      const pw = 252, ph = 212, px = W / 2 - pw / 2, py = 38;
       const k = outBack(vt / 0.45, 1.6);
       c.save(); c.translate(W / 2, py + ph / 2); c.scale(k, k); c.translate(-W / 2, -(py + ph / 2));
-      panel(c, px, py, pw, ph);
-      // celebratory twinkles behind the title
+      tablet(c, px, py, pw, ph, 'arch');
+      // celebratory twinkles in the arch
       for (let i = 0; i < 10; i++) {
         const ph2 = g.t * 2.5 + i * 1.3;
-        const sx = px + 22 + ((i * 53) % (pw - 44)), sy = py + 8 + ((i * 29) % 26);
+        const sx = px + 34 + ((i * 53) % (pw - 68)), sy = py + 26 + ((i * 29) % 22);
         sparkle(c, sx, sy, 2.4 + 1.6 * Math.sin(ph2), 0.35 + 0.35 * Math.sin(ph2), i % 3 ? '#ffe9a0' : '#9ff5e8');
       }
-      T(c, 'REALM CLEARED!', W / 2, py + 22, 23, ST.logo, 'center');
-      T(c, 'GORGEMAW, THE HOLLOW KING, IS TOPPLED', W / 2, py + 40, 6.5, ST.bodyDim, 'center');
+      const ce = crownEmblemE(), bob = Math.sin(g.t * 2.2) * 0.8;
+      blit(c, ce, W / 2 - 30, py + 8 - 25 + bob);
+      for (let i = 0; i < 3; i++) {
+        const ph2 = g.t * 3 + i * 2.1;
+        sparkle(c, W / 2 + [-15, 14, 2][i], py - 6 + [6, 2, -6][i] + bob, 2.6 + 1.4 * Math.sin(ph2), 0.5 + 0.5 * Math.sin(ph2), '#fff6d0');
+      }
+      const ty = py + 43, tk = outBack((vt - 0.15) / 0.35, 2.2);
+      ribbon(c, W / 2, ty, 218, 26, 'plum', clamp(outBack((vt - 0.05) / 0.35, 1.4), 0, 1.2));
+      T(c, 'REALM CLEARED!', W / 2, ty - 0.5, 21, ST.logo, 'center', 1, tk);
+      T(c, 'GORGEMAW, THE HOLLOW KING, IS TOPPLED', W / 2, py + 64, 6.5, ST.bodyDim, 'center');
       const sc = Math.floor(g.teamScore * outCubic((vt - 0.35) / 0.9));
-      T(c, 'SCORE', W / 2, py + 52, 6.5, ST.bodyGold, 'center');
-      T(c, String(Math.max(0, sc)), W / 2, py + 66, 17, ST.white, 'center');
-      divider(c, W / 2, py + 79, pw - 70);
+      T(c, 'SCORE', W / 2, py + 76, 6.5, ST.bodyGold, 'center');
+      T(c, String(Math.max(0, sc)), W / 2, py + 90, 17, ST.white, 'center');
+      divider(c, W / 2, py + 103, pw - 70);
       const rows = [
         ['flag', 'Waves cleared', `${Math.max(info.waves, g.wave + 1)} / ${G.WAVES.length}`, ST.white],
         ['grub', 'Critters knocked out', String(info.kicks), ST.white],
@@ -1631,16 +2237,16 @@
       rows.forEach(([ic, lab, val, st], i) => {
         const a = clamp((vt - 0.6 - i * 0.12) / 0.18, 0, 1);
         if (a <= 0) return;
-        const y = py + 90 + i * 12.5, off = (1 - a) * 10;
-        c.fillStyle = i % 2 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.18)';
+        const y = py + 113 + i * 12, off = (1 - a) * 10;
+        c.fillStyle = i % 2 ? `rgba(255,255,255,${0.03 * a})` : `rgba(0,0,0,${0.18 * a})`;
         c.fillRect(rx0 - 8, y - 5.5, rx1 - rx0 + 16, 11);
         icon(c, ic, rx0 - off, y, 8.5, 'center', a);
         T(c, lab, rx0 + 9 - off, y, 7, ST.body, 'left', a);
         T(c, val, rx1 + off, y, 8.5, st, 'right', a);
       });
-      T(c, 'But the Hollow stirs again… faster, angrier.', W / 2, py + ph - 31, 6.5, ST.bodyPink, 'center', clamp((vt - 1.4) / 0.3, 0, 1));
-      if (vt > 2) T(c, `PRESS JUMP FOR LOOP ${g.loop + 2}`, W / 2, py + ph - 15, 9, ST.gold, 'center', clamp((vt - 2) / 0.2, 0, 1) * pulse(g.t, 0.65));
-      if (info.newBest) this.newBestBadge(c, px + pw - 18, py + 58, 1.2, vt);
+      T(c, 'But the Hollow stirs again… faster, angrier.', W / 2, py + 177, 6.5, ST.bodyPink, 'center', clamp((vt - 1.4) / 0.3, 0, 1));
+      if (vt > 2) T(c, `PRESS JUMP FOR LOOP ${g.loop + 2}`, W / 2, py + 193, 9, ST.gold, 'center', clamp((vt - 2) / 0.2, 0, 1) * pulse(g.t, 0.65));
+      if (info.newBest) this.newBestBadge(c, px + pw - 22, py + 84, 1.2, vt);
       c.restore();
     },
   };
