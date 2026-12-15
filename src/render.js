@@ -12,6 +12,7 @@
       if (g.state === 'title' || g.state === 'help') { this.drawTitleScene(c); return; }
 
       for (const p of G.level.plats) A.platform(c, p, t, g.quake);
+      if (FX.drawUnder) FX.drawUnder(c, g);   // ground decals, shockwave rings, glows behind actors
       for (const k of g.pickups) A.wrapped(c, k, () => A.pickup(c, k, t));
       for (const e of g.enemies) if (e.state !== 'kicked') A.wrapped(c, e, () => A.enemy(c, e, t));
       if (g.boss) A.boss(c, g.boss, t);
@@ -23,6 +24,7 @@
       A.burrow(c, 0, G.TOP_TIER_Y, false); A.burrow(c, W, G.TOP_TIER_Y, true);
       A.burrow(c, 0, G.FLOOR_Y, false); A.burrow(c, W, G.FLOOR_Y, true);
       FX.drawParticles(c);
+      if (FX.drawOver) FX.drawOver(c, g);     // impact flashes, sparks, trails above actors
       FX.drawPost(c, g);
     },
 
