@@ -404,6 +404,8 @@
     else g.rect(x + i, y + i, w - 2 * i, h - 2 * i);
   }
   const CHIP = [[48, 0], [41, 5], [33, 3], [26, 11.5], [17, 9.5], [9, 17.5], [0, 21]];
+  // the crack-meter gem (same diamond as the pips over Gorgemaw): top, right, bottom, left
+  const crystalPts = (w, h) => { const x = w / 2, hw = w * 0.33; return [[x, 1.1], [x + hw, h / 2], [x, h - 1.1], [x - hw, h / 2]]; };
   const polyPath = (g, pts) => { g.beginPath(); pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); };
   function crackLine(g, R, x0, y0, x1, y1, n, jit, wd = 1.5) {
     const pts = [[x0, y0]];
@@ -526,7 +528,7 @@
   }
   const tabletE = (w, h, shape) => cached(`tab:${shape}:${w}x${h}`, w + TM * 2, h + TM * 2, (g, cw, ch, s) => drawTablet(g, TM, TM, w, h, shape, s));
   function tablet(c, x, y, w, h, shape) { blit(c, tabletE(Math.round(w), Math.round(h), shape), x - TM, y - TM); }
-  // a crown in a gilded roundel flanked by crystal sprigs, set into the victory arch
+  // a trophy cup in a gilded roundel flanked by crystal sprigs, set into the victory arch
   const crownEmblemE = () => cached('crownEm', 60, 46, (g, cw, ch, s) => {
     const cx = 30, cy = 25;
     sprig(g, cx - 13, cy + 9, -1, PAL.teal); sprig(g, cx + 13, cy + 9, 1, PAL.purple);
@@ -539,9 +541,111 @@
     gr.addColorStop(0, '#5a2a6a'); gr.addColorStop(1, '#22102c');
     g.beginPath(); g.arc(cx, cy, 10.4, 0, TAU); g.fillStyle = gr; g.fill(); g.lineWidth = 0.9; g.strokeStyle = PAL.line; g.stroke();
     for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; g.fillStyle = '#7a4a10'; g.beginPath(); g.arc(cx + Math.cos(a) * 11.8, cy + Math.sin(a) * 11.8, 0.55, 0, TAU); g.fill(); }
-    g.save(); g.translate(cx - 8.5, cy - 8); PROC.crown(g, 17, 14); g.restore();
+    g.save(); g.translate(cx - 8, cy - 8.6); PROC.trophy(g, 16, 17); g.restore();
     g.beginPath(); g.arc(cx, cy, 14, 0, TAU); g.lineWidth = 1.1; g.strokeStyle = PAL.line; g.stroke();
   });
+  // ---- victory art: Gorgemaw's crystal crown, outlined hero poses, crisp glints, little gems
+  // the Hollow King's crown: a gold band set with gems, its points are the crystals of his crest
+  const GCW = 40, GCH = 30;
+  const kingCrownE = () => cached('kingcrown', GCW, GCH, (g) => {
+    const cx = GCW / 2, by = GCH - 4;
+    const P = [[-15, -0.42, 10, 4.2, PAL.teal], [15, 0.42, 10, 4.2, PAL.purple], [-8, -0.2, 15, 5, PAL.purple], [8, 0.2, 15, 5, PAL.teal], [0, 0, 21, 6.2, PAL.teal]];
+    for (const [dx, a, len, wd, pal] of P) shard(g, cx + dx, by - 5.5, a, len, wd, pal);
+    // the band
+    const band = () => { g.beginPath(); g.moveTo(cx - 18, by - 8); g.quadraticCurveTo(cx, by - 11, cx + 18, by - 8); g.lineTo(cx + 16, by + 1.5); g.quadraticCurveTo(cx, by - 0.5, cx - 16, by + 1.5); g.closePath(); };
+    band(); g.lineJoin = 'round'; g.lineWidth = 2; g.strokeStyle = PAL.line; g.stroke();
+    const gr = g.createLinearGradient(0, by - 11, 0, by + 2);
+    gr.addColorStop(0, '#fff4c0'); gr.addColorStop(0.4, '#ffc83a'); gr.addColorStop(1, '#b8661a');
+    g.fillStyle = gr; g.fill();
+    g.strokeStyle = 'rgba(255,250,220,0.8)'; g.lineWidth = 0.6;
+    g.beginPath(); g.moveTo(cx - 15.5, by - 7.6); g.quadraticCurveTo(cx, by - 10.2, cx + 15.5, by - 7.6); g.stroke();
+    for (const [dx, col] of [[-10, '#ff5a7a'], [0, '#62e6d4'], [10, '#c88cf2']]) {
+      const yy = by - 4.2 - (dx ? 0 : 0.8);
+      g.beginPath(); g.moveTo(cx + dx, yy - 2.6); g.lineTo(cx + dx + 2.2, yy); g.lineTo(cx + dx, yy + 2.6); g.lineTo(cx + dx - 2.2, yy); g.closePath();
+      g.fillStyle = col; g.fill(); g.lineWidth = 0.8; g.strokeStyle = PAL.line; g.stroke();
+      g.fillStyle = 'rgba(255,255,255,0.85)'; g.fillRect(cx + dx - 0.9, yy - 1.4, 0.8, 0.8);
+    }
+  });
+  const trophyE = (w) => { w = Math.round(w); const h = Math.round(w * 1.07); return cached(`trophyBig:${w}`, w, h, (g) => PROC.trophy(g, w, h)); };
+  // a painted hero frame as a sticker: warm rim light, dark outline, soft golden halo
+  function heroE(key, dh) {
+    const im = G.IMG && G.IMG[key];
+    if (!im || !im.width) return null;
+    dh = Math.round(dh * 4) / 4;
+    const dw = Math.round((dh * im.width / im.height) * 4) / 4, P = 5;
+    return cached(`hero:${key}:${dh}`, dw + P * 2, dh + P * 2, (g, cw, ch, s) => {
+      const bw = Math.max(1, Math.round(dw * s)), bh = Math.max(1, Math.round(dh * s));
+      const body = mk(bw, bh), bg = body.getContext('2d');
+      bg.imageSmoothingQuality = 'high'; bg.drawImage(im, 0, 0, bw, bh);
+      const tint = (col) => { const cv = mk(bw, bh), tg = cv.getContext('2d'); tg.drawImage(body, 0, 0); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = col; tg.fillRect(0, 0, bw, bh); return cv; };
+      const sil = tint('#1b0b24'), halo = tint('#ffe6a0');
+      const lit = mk(bw, bh), lg = lit.getContext('2d');
+      lg.drawImage(body, 0, 0); lg.globalCompositeOperation = 'source-in';
+      const gr = lg.createLinearGradient(0, 0, 0, bh);
+      gr.addColorStop(0, 'rgba(255,240,200,0.45)'); gr.addColorStop(0.3, 'rgba(255,220,160,0)');
+      lg.fillStyle = gr; lg.fillRect(0, 0, bw, bh);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      const ox = Math.round(P * s), oy = Math.round(P * s), o = Math.max(1, 1.25 * s);
+      g.save(); g.shadowColor = 'rgba(255,214,120,0.95)'; g.shadowBlur = 3.5 * s; g.globalAlpha = 0.8;
+      g.drawImage(halo, ox, oy); g.restore();
+      for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU; g.drawImage(sil, ox + Math.cos(a) * o, oy + Math.sin(a) * o); }
+      g.drawImage(body, ox, oy); g.drawImage(lit, ox, oy);
+    });
+  }
+  // a crisp four-point glint (star shape, not a blob) with a soft halo
+  const glintE = (col) => cached(`glint:${col}`, 24, 24, (g) => {
+    const c0 = 12;
+    let gr = g.createRadialGradient(c0, c0, 0, c0, c0, 9);
+    gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 24, 24);
+    const star = (R, r) => { g.beginPath(); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU - Math.PI / 2, rad = i % 2 ? r : R * (i % 4 === 0 ? 1 : 0.72); g.lineTo(c0 + Math.cos(a) * rad, c0 + Math.sin(a) * rad); } g.closePath(); };
+    star(11.5, 2.3); g.fillStyle = col; g.fill();
+    star(7, 1.4); g.fillStyle = '#ffffff'; g.fill();
+    gr = g.createRadialGradient(c0, c0, 0, c0, c0, 2.6); gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(c0 - 3, c0 - 3, 6, 6);
+  });
+  function glint(c, x, y, r, a, col = '#ffe08a') {
+    if (a <= 0.02 || r <= 0.2) return;
+    const e = glintE(col), a0 = c.globalAlpha;
+    c.globalAlpha = a0 * clamp(a, 0, 1);
+    c.drawImage(e.cv, x - r, y - r, r * 2, r * 2);
+    c.globalAlpha = a0;
+  }
+  // a faceted gem (table + crown facets) for the bursts
+  const GEMS = [PAL.teal, PAL.purple, PAL.gold, PAL.red];
+  const gemE = (i) => cached(`gem:${i}`, 9, 9, (g) => {
+    const P = GEMS[i % GEMS.length];
+    const pts = [[4.5, 0.8], [8.2, 3.4], [4.5, 8.4], [0.8, 3.4]];
+    polyPath(g, pts); g.closePath(); g.lineJoin = 'round'; g.lineWidth = 1.3; g.strokeStyle = PAL.line; g.stroke();
+    g.fillStyle = P[2] || P[1]; g.fill();
+    polyPath(g, [[4.5, 0.8], [8.2, 3.4], [0.8, 3.4]]); g.closePath(); g.fillStyle = P[1]; g.fill();
+    polyPath(g, [[4.5, 0.8], [6, 3.4], [3, 3.4]]); g.closePath(); g.fillStyle = P[0]; g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.9)'; g.fillRect(3.3, 1.9, 1, 0.8);
+  });
+  // a looping fountain of gems from (x, y): each gem is born, arcs out and fades (pure function of t)
+  function gemBurst(c, x, y, t, n, sp, up = 1) {
+    const a0 = c.globalAlpha;
+    for (let i = 0; i < n; i++) {
+      const u = (t * 0.62 + i / n + (i % 3) * 0.13) % 1;
+      const ang = -Math.PI / 2 + (((i * 2.399) % TAU) - Math.PI) * 0.62 * up;
+      const v = sp * (0.75 + ((i * 37) % 10) / 20);
+      const px = x + Math.cos(ang) * v * u, py = y + Math.sin(ang) * v * u + 46 * u * u;
+      const a = u < 0.22 ? Math.max(0, (u - 0.08) / 0.14) : 1 - (u - 0.22) / 0.78;
+      const e = gemE(i), k = 0.8 + 0.2 * ((i * 7) % 3);
+      c.globalAlpha = a0 * a;
+      c.save(); c.translate(px, py); c.rotate((u * 5 + i) * (i % 2 ? 1 : -1));
+      c.drawImage(e.cv, -4.5 * k, -4.5 * k, 9 * k, 9 * k);
+      c.restore();
+    }
+    c.globalAlpha = a0;
+  }
+  let vicRay = null;
+  const vicRayGrad = (c) => vicRay || (vicRay = (() => {
+    const gr = c.createRadialGradient(0, 0, 8, 0, 0, 104);
+    gr.addColorStop(0, 'rgba(255,226,140,0.55)'); gr.addColorStop(0.55, 'rgba(255,190,90,0.2)'); gr.addColorStop(1, 'rgba(255,160,60,0)');
+    return gr;
+  })());
+
   // hanging chain (links alternate face-on / edge-on) and the iron bracket it hooks into
   const chainE = () => cached('chain', 8, 140, (g) => {
     for (let i = 0, y = 2; y < 142; i++, y += 4.6) {
@@ -769,6 +873,33 @@
       g.beginPath(); g.moveTo(X + r, Y + h + 0.5); g.lineTo(X + w - r, Y + h + 0.5); g.stroke();
     }), x - 1, y - 1);
   }
+  // shop item card: a raised slate tile (0 normal, 1 selected/warm, 2 maxed/greyed)
+  const shopTileE = (w, h, st) => cached(`stile:${w}x${h}:${st}`, w + 8, h + 8, (g, cw, ch, s) => {
+    const X = 4, Y = 4, r = 5;
+    g.save(); g.shadowColor = 'rgba(0,0,0,0.7)'; g.shadowBlur = 3 * s; g.shadowOffsetY = 1.4 * s;
+    rr(g, X, Y, w, h, r); g.fillStyle = PAL.line; g.fill(); g.restore();
+    const F = [['#4a3c6a', '#2c2244', '#1c1530'], ['#6a4a3a', '#3e2a30', '#22161e'], ['#34303e', '#24212c', '#17151c']][st];
+    let gr = g.createLinearGradient(0, Y, 0, Y + h);
+    gr.addColorStop(0, F[0]); gr.addColorStop(0.45, F[1]); gr.addColorStop(1, F[2]);
+    rr(g, X + 0.6, Y + 0.6, w - 1.2, h - 1.2, r - 0.6); g.fillStyle = gr; g.fill();
+    g.save(); rr(g, X + 0.6, Y + 0.6, w - 1.2, h - 1.2, r - 0.6); g.clip();
+    // a spotlight pool where the icon sits, and a darker footer band behind the name and price
+    gr = g.createRadialGradient(X + w / 2, Y + 19, 0, X + w / 2, Y + 19, w * 0.42);
+    const pool = ['255,214,150,0.2', '255,200,110,0.36', '200,200,220,0.06'][st];
+    gr.addColorStop(0, `rgba(${pool})`); gr.addColorStop(1, 'rgba(255,214,150,0)');
+    g.fillStyle = gr; g.fillRect(X, Y, w, h);
+    gr = g.createLinearGradient(0, Y + h - 24, 0, Y + h);
+    gr.addColorStop(0, 'rgba(8,3,14,0)'); gr.addColorStop(0.3, 'rgba(8,3,14,0.38)'); gr.addColorStop(1, 'rgba(8,3,14,0.5)');
+    g.fillStyle = gr; g.fillRect(X, Y + h - 24, w, 24);
+    const R = rng(w * 31 + h * 7 + st);
+    for (let i = 0; i < (w * h) / 60; i++) { g.fillStyle = R() < 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.1)'; g.fillRect(X + R() * w, Y + R() * h, 1 + R() * 3, 0.4 + R() * 0.6); }
+    g.restore();
+    rr(g, X + 0.6, Y + 0.6, w - 1.2, h - 1.2, r - 0.6); g.lineWidth = 1.1; g.strokeStyle = PAL.line; g.stroke();
+    g.strokeStyle = st === 1 ? 'rgba(255,228,170,0.5)' : 'rgba(255,255,255,0.22)'; g.lineWidth = 0.6;
+    g.beginPath(); g.moveTo(X + r, Y + 1.7); g.lineTo(X + w - r, Y + 1.7); g.stroke();
+    // small corner crystals keep the cards in the panel family
+    if (st !== 2) { shard(g, X + 3.2, Y + h - 2, -0.7, 6, 2.4, PAL.teal); shard(g, X + w - 3.2, Y + h - 2, 0.7, 6, 2.4, PAL.purple); }
+  });
   // glowing selection frame
   function selFrame(c, x, y, w, h, a = 1) {
     w = Math.round(w); h = Math.round(h);
@@ -952,6 +1083,66 @@
       g.strokeStyle = '#fff3c4'; g.lineWidth = 0.8; g.lineCap = 'round';
       g.beginPath(); g.moveTo(w * 0.1, h * 0.12); g.lineTo(w * 0.1, h * 0.3); g.moveTo(w * 0.9, h * 0.12); g.lineTo(w * 0.9, h * 0.3); g.stroke();
     },
+    // SWIFT FEET: a winged boot (side view, toe right) with speed streaks
+    boot(g, w, h) {
+      g.lineJoin = 'round'; g.lineCap = 'round';
+      // speed streaks behind the heel
+      for (const [y, x0, x1] of [[0.6, 0.02, 0.2], [0.71, 0.07, 0.24], [0.82, 0.0, 0.22]]) {
+        g.beginPath(); g.moveTo(w * x0, h * y); g.lineTo(w * x1, h * y);
+        g.lineWidth = 1.9; g.strokeStyle = PAL.line; g.stroke(); g.lineWidth = 0.8; g.strokeStyle = '#bff4ff'; g.stroke();
+      }
+      const body = () => {
+        g.beginPath();
+        g.moveTo(w * 0.33, h * 0.1); g.lineTo(w * 0.63, h * 0.1); g.lineTo(w * 0.63, h * 0.48);
+        g.quadraticCurveTo(w * 0.69, h * 0.55, w * 0.83, h * 0.58);
+        g.quadraticCurveTo(w * 0.98, h * 0.62, w * 0.97, h * 0.8);
+        g.lineTo(w * 0.29, h * 0.8); g.lineTo(w * 0.29, h * 0.6);
+        g.quadraticCurveTo(w * 0.3, h * 0.36, w * 0.33, h * 0.1); g.closePath();
+      };
+      body(); g.lineWidth = 1.7; g.strokeStyle = PAL.line; g.stroke();
+      let gr = g.createLinearGradient(0, h * 0.1, 0, h * 0.8);
+      gr.addColorStop(0, '#ffb070'); gr.addColorStop(0.5, '#e8582c'); gr.addColorStop(1, '#a8301e');
+      g.fillStyle = gr; g.fill();
+      g.save(); body(); g.clip();
+      g.fillStyle = 'rgba(255,255,255,0.32)'; g.fillRect(w * 0.33, h * 0.14, w * 0.05, h * 0.5);
+      g.fillStyle = 'rgba(60,10,0,0.3)'; g.fillRect(w * 0.29, h * 0.68, w * 0.7, h * 0.12);
+      g.restore();
+      // sole and heel
+      rr(g, w * 0.27, h * 0.78, w * 0.72, h * 0.12, h * 0.05); g.fillStyle = '#4a2a28'; g.fill(); g.lineWidth = 1.1; g.strokeStyle = PAL.line; g.stroke();
+      g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(w * 0.31, h * 0.795, w * 0.62, h * 0.025);
+      // gold cuff and laces
+      rr(g, w * 0.3, h * 0.05, w * 0.36, h * 0.13, h * 0.04); g.fillStyle = '#ffc83a'; g.fill(); g.lineWidth = 1.1; g.strokeStyle = PAL.line; g.stroke();
+      g.fillStyle = '#fff3c0'; g.fillRect(w * 0.33, h * 0.075, w * 0.3, h * 0.025);
+      g.strokeStyle = '#fff3c4'; g.lineWidth = 0.7;
+      g.beginPath();
+      for (const y of [0.3, 0.42]) { g.moveTo(w * 0.55, h * y); g.lineTo(w * 0.64, h * (y + 0.07)); g.moveTo(w * 0.64, h * y); g.lineTo(w * 0.55, h * (y + 0.07)); }
+      g.stroke();
+      // the wing: three feathers sweeping back and up from the ankle
+      const F = [[0.36, 0.42, 0.0, 0.16, 0.13], [0.36, 0.34, 0.03, 0.0, 0.12], [0.38, 0.27, 0.15, -0.04, 0.1]];
+      for (let pass = 0; pass < 2; pass++) {
+        for (const [bx, by, tx, ty, wd] of F) {
+          const mx = (bx + tx) / 2, my = (by + ty) / 2, nx = -(ty - by), ny = tx - bx, nl = Math.hypot(nx, ny) || 1;
+          const ox = (nx / nl) * wd, oy = (ny / nl) * wd;
+          g.beginPath(); g.moveTo(w * bx, h * by);
+          g.quadraticCurveTo(w * (mx + ox), h * (my + oy), w * tx, h * ty);
+          g.quadraticCurveTo(w * (mx - ox * 0.35), h * (my - oy * 0.35), w * bx, h * by); g.closePath();
+          if (pass === 0) { g.lineWidth = 1.9; g.strokeStyle = PAL.line; g.stroke(); } else {
+            gr = g.createLinearGradient(w * bx, h * by, w * tx, h * ty);
+            gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#bfe4ff');
+            g.fillStyle = gr; g.fill();
+            g.beginPath(); g.moveTo(w * bx, h * by); g.lineTo(w * (mx + ox * 0.3), h * (my + oy * 0.3));
+            g.lineWidth = 0.5; g.strokeStyle = '#7aa8d8'; g.stroke();
+          }
+        }
+      }
+      g.beginPath(); g.arc(w * 0.37, h * 0.36, h * 0.06, 0, TAU); g.fillStyle = '#ffd34a'; g.fill(); g.lineWidth = 0.8; g.strokeStyle = PAL.line; g.stroke();
+    },
+    lock(g, w, h) {
+      g.beginPath(); g.arc(w / 2, h * 0.42, w * 0.26, Math.PI, 0); g.lineWidth = 2.6; g.strokeStyle = PAL.line; g.stroke();
+      g.lineWidth = 1.2; g.strokeStyle = '#c8c4dc'; g.stroke();
+      rr(g, w * 0.12, h * 0.42, w * 0.76, h * 0.52, 1.2); g.fillStyle = '#ffb347'; g.fill(); g.lineWidth = 1; g.strokeStyle = PAL.line; g.stroke();
+      g.fillStyle = PAL.line; g.fillRect(w / 2 - 0.5, h * 0.58, 1, h * 0.2);
+    },
     heavy(g, w, h) {
       stoneCap(g, w / 2, h * 0.5, w * 1.02, h * 0.62);
       g.fillStyle = '#ffb347'; g.strokeStyle = PAL.line; g.lineWidth = 0.8;
@@ -973,6 +1164,32 @@
       const gr = g.createLinearGradient(0, h * 0.1, 0, h * 0.85); gr.addColorStop(0, '#fff3b0'); gr.addColorStop(0.6, '#ffc83a'); gr.addColorStop(1, '#d08a1a');
       g.fillStyle = gr; g.fill();
       g.fillStyle = '#62e6d4'; g.beginPath(); g.arc(w * 0.5, h * 0.62, h * 0.11, 0, TAU); g.fill();
+    },
+    trophy(g, w, h) {
+      g.lineJoin = 'round';
+      const cx = w / 2;
+      // plinth and stem
+      rr(g, cx - w * 0.3, h * 0.84, w * 0.6, h * 0.15, 1); g.fillStyle = '#5a3a2a'; g.fill(); g.lineWidth = 1; g.strokeStyle = PAL.line; g.stroke();
+      g.beginPath(); g.moveTo(cx - w * 0.08, h * 0.58); g.lineTo(cx + w * 0.08, h * 0.58); g.lineTo(cx + w * 0.17, h * 0.85); g.lineTo(cx - w * 0.17, h * 0.85); g.closePath();
+      g.fillStyle = '#d8901e'; g.fill(); g.stroke();
+      // handles
+      for (const sd of [-1, 1]) {
+        g.beginPath(); g.ellipse(cx + sd * w * 0.36, h * 0.3, w * 0.14, h * 0.13, 0, 0, TAU);
+        g.lineWidth = 2.6; g.strokeStyle = PAL.line; g.stroke(); g.lineWidth = 1.2; g.strokeStyle = '#ffc83a'; g.stroke();
+      }
+      // the bowl
+      g.beginPath(); g.moveTo(cx - w * 0.34, h * 0.06); g.lineTo(cx + w * 0.34, h * 0.06);
+      g.quadraticCurveTo(cx + w * 0.33, h * 0.58, cx, h * 0.62); g.quadraticCurveTo(cx - w * 0.33, h * 0.58, cx - w * 0.34, h * 0.06); g.closePath();
+      const gr = g.createLinearGradient(cx - w * 0.34, 0, cx + w * 0.34, 0);
+      gr.addColorStop(0, '#fff4c0'); gr.addColorStop(0.35, '#ffd34a'); gr.addColorStop(1, '#c8761a');
+      g.fillStyle = gr; g.fill(); g.lineWidth = 1.1; g.strokeStyle = PAL.line; g.stroke();
+      g.fillStyle = '#7a4a10'; rr(g, cx - w * 0.3, h * 0.05, w * 0.6, h * 0.06, 0.5); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(cx - w * 0.22, h * 0.14, w * 0.06, h * 0.3);
+      // a crystal star on the bowl
+      g.save(); g.translate(cx, h * 0.31);
+      g.beginPath(); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU - Math.PI / 2, r = i % 2 ? w * 0.06 : w * 0.15; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath();
+      g.fillStyle = '#62e6d4'; g.fill(); g.lineWidth = 0.7; g.strokeStyle = PAL.line; g.stroke();
+      g.restore();
     },
     hourglass(g, w, h) {
       g.beginPath(); g.moveTo(w * 0.15, h * 0.08); g.lineTo(w * 0.85, h * 0.08); g.lineTo(w * 0.55, h * 0.5); g.lineTo(w * 0.85, h * 0.92);
@@ -1007,11 +1224,30 @@
       g.beginPath(); g.moveTo(w / 2, 0.5); g.lineTo(w - 0.5, h / 2); g.lineTo(w / 2, h - 0.5); g.lineTo(0.5, h / 2); g.closePath();
       g.lineWidth = 1; g.strokeStyle = PAL.line; g.stroke(); g.fillStyle = '#3a2d4c'; g.fill();
     },
+    pipHollow(g, w, h) {
+      g.beginPath(); g.moveTo(w / 2, 0.7); g.lineTo(w - 0.7, h / 2); g.lineTo(w / 2, h - 0.7); g.lineTo(0.7, h / 2); g.closePath();
+      g.lineWidth = 1.5; g.strokeStyle = PAL.line; g.stroke(); g.fillStyle = 'rgba(16,6,26,0.85)'; g.fill();
+      g.lineWidth = 0.6; g.strokeStyle = '#ffd98a'; g.stroke();
+    },
+    // crack pips: an elongated hexagonal crystal, filled gold (cracked) or hollow with a bright
+    // gold outline (still to crack) so an empty meter reads on any background
     crackOn(g, w, h) {
-      shard(g, w / 2, h - 0.6, 0, h - 1.4, w * 0.62, ['#fffbe0', '#ffe27a', '#f2a42a', '#a8601a']);
+      const P = crystalPts(w, h);
+      polyPath(g, P); g.closePath(); g.lineJoin = 'round'; g.lineWidth = 2.4; g.strokeStyle = PAL.line; g.stroke();
+      const gr = g.createLinearGradient(0, 0, w, h);
+      gr.addColorStop(0, '#fffbe0'); gr.addColorStop(0.45, '#ffd34a'); gr.addColorStop(1, '#d8801a');
+      g.fillStyle = gr; g.fill();
+      // facets: a lit upper-left plane and a bright glint
+      polyPath(g, [P[0], [w / 2, h / 2], P[3]]); g.closePath(); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fill();
+      g.fillStyle = '#ffffff'; g.fillRect(w / 2 - w * 0.12, h * 0.3, w * 0.08, h * 0.2);
     },
     crackOff(g, w, h) {
-      shard(g, w / 2, h - 0.6, 0, h - 1.4, w * 0.62, ['#5a4c70', '#3c3052', '#2a2040', '#1a1428']);
+      const P = crystalPts(w, h);
+      g.lineJoin = 'round';
+      polyPath(g, P); g.closePath(); g.lineWidth = 2.6; g.strokeStyle = PAL.line; g.stroke();
+      g.fillStyle = 'rgba(16,6,26,0.82)'; g.fill();
+      polyPath(g, P); g.closePath(); g.lineWidth = 1.05; g.strokeStyle = '#ffe2a0'; g.stroke();
+      g.fillStyle = 'rgba(255,226,160,0.55)'; g.fillRect(w / 2 - 0.45, h * 0.38, 0.9, h * 0.24);
     },
     flame(g, w, h) {
       g.beginPath(); g.moveTo(w / 2, 0.4);
@@ -1090,7 +1326,7 @@
     },
   };
   const picon = (name, h, w = h) => cached(`pi:${name}:${w}x${h}`, w, h, (g, cw, ch) => PROC[name](g, cw, ch));
-  const ICON_W = { flame: 0.78, spring: 1.15, heavy: 1.15, arrow: 1.15, crown: 1.15, hourglass: 0.8, flag: 0.8, wing: 1.25, dig: 1.25, eye: 1.35, split: 1.3, skull: 0.9, skullOff: 0.9, spike: 1.2 };
+  const ICON_W = { boot: 1.25, lock: 0.8, flame: 0.78, spring: 1.15, heavy: 1.15, arrow: 1.15, crown: 1.15, hourglass: 0.8, flag: 0.8, wing: 1.25, dig: 1.25, eye: 1.35, split: 1.3, skull: 0.9, skullOff: 0.9, spike: 1.2 };
   // draw an icon with its vertical centre at y; returns its width
   function icon(c, name, x, y, h, align, alpha) {
     let e;
@@ -1272,10 +1508,48 @@
   }
   // where a floater ends up once it has risen (k scales it about its anchor)
   function fBox(f, k, gap) {
-    const cx = f.x + f.ox, cy = f.y + f.oy - f.rise, hw = (f.w * k) / 2 + gap;
+    const cx = f.x + (f.tox != null ? f.tox : f.ox), cy = f.y + (f.toy != null ? f.toy : f.oy) - f.rise, hw = (f.w * k) / 2 + gap;
     return { x0: cx - hw, x1: cx + hw, y0: cy - f.hTop * k - gap, y1: cy + f.hBot * k + gap };
   }
   const hits = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+  // kick-chain ladders, one per player; chain links hold their rung for f.hold seconds
+  const chains = [null, null];
+  const riseOf = (f) => f.rise * outCubic(Math.min(1, Math.max(0, f.t - (f.hold || 0)) / 0.9)) + (f.kind === 'word' ? (f.t / f.life) * 2 : 0);
+  // where a floater is drawn right now (settled scale)
+  function liveBox(f, pad = 0) {
+    const hw = f.w / 2, cx = clamp(f.x + (f.tox != null ? f.tox : f.ox), hw + 3, W - hw - 3);
+    const cy = f.y + (f.toy != null ? f.toy : f.oy) - riseOf(f);
+    return { x0: cx - hw - pad, x1: cx + hw + pad, y0: cy - f.hTop - pad, y1: cy + f.hBot + pad };
+  }
+  // The kick's impact star: read back from the flash fx.js has just spawned for this kick (its
+  // 'kick' listener runs before ours), else estimated the way fx.js places it.
+  const NOT_STAR = /^(rays|glow|crescent|halo|ring|smoke|dust|beam)/;
+  function impactOf(d, e, n) {
+    const ecx = e.x + e.w / 2, ecy = e.y + e.h / 2;
+    const fl = G.FX && G.FX.flashes;
+    let best = null;
+    if (Array.isArray(fl)) {
+      for (let i = fl.length - 1, m = 0; i >= 0 && m < 40; i--, m++) {
+        const q = fl[i];
+        if (!q || !(q.t <= 0.0001) || typeof q.r !== 'number' || NOT_STAR.test(q.kind || '')) continue;
+        if (Math.abs(q.x - ecx) > 48 || Math.abs(q.y - ecy) > 36) continue;
+        if (!best || q.r > best.r) best = q;
+      }
+    }
+    if (best) return { x: best.x, y: best.y, r: clamp(best.r * 1.05, 7, 34) };
+    let x = ecx - (d.dir || 0) * e.w * 0.5, y = e.y + e.h * 0.55;
+    const g = G.Game;
+    if (d.chained && g && g.enemies) {
+      let o2 = null, bd = 40;
+      for (const o of g.enemies) {
+        if (o === e || o.state !== 'kicked' || o.dead || (d.player && o.kicker !== d.player)) continue;
+        const dd = Math.hypot(o.x + o.w / 2 - ecx, o.y + o.h / 2 - ecy);
+        if (dd < bd) { bd = dd; o2 = o; }
+      }
+      if (o2) { x = (o2.x + o2.w / 2 + ecx) / 2; y = Math.min(o2.y, e.y) + 2; }
+    }
+    return { x, y, r: Math.min(30, 12 * Math.pow(1.3, clamp(n, 1, 6) - 1)) };
+  }
   // Word floaters never rest on a ledge band (y 96/146/196 + 8 px stone + moss): pick the nearest
   // anchor whose whole rise stays in open air, preferring to go up.
   function clearLedges(f) {
@@ -1299,6 +1573,48 @@
       }
     }
     return best != null ? best : f.y;
+  }
+
+  // Best free spot for floater f near the anchor centre (ax, ay): scans a grid going up (dy up
+  // to `up`, or down to `down` when negative) and sideways; hard: on screen, below the HUD band,
+  // clear of `obs` boxes and `hard` star circles; soft: ledges, older stars, the slam headroom,
+  // and (ladder) stepping up past the previous link and out along the chain.
+  function bestSpot(f, ax, ay, down, up, obs, soft, hard, older, ladder, keep) {
+    const hw = f.w / 2, hT = f.hTop, hB = f.hBot;
+    let best = null, bestCost = 1e9;
+    for (let dy = down; dy <= up; dy += 2) {
+      if (dy >= 0 && dy * 1.1 >= bestCost) break; // every later row costs more
+      for (let k = -16; k <= 16; k++) {
+        const cx = clamp(ax + k * 3, hw + 3, W - hw - 3), cy = ay - dy;
+        if (Math.abs(dy) * 1.1 + Math.abs(cx - ax) * 0.55 >= bestCost) continue;
+        if (cy - hT * 1.3 < 23 || cy + hB > G.FLOOR_Y) continue;
+        const b = { x0: cx - hw - 1, x1: cx + hw + 1, y0: cy - hT - 1, y1: cy + hB + 1 };
+        if (obs.some((o) => hits(b, o))) continue;
+        let blocked = false;
+        for (const s of hard) {
+          const qx = clamp(s.x, b.x0, b.x1), qy = clamp(s.y, b.y0, b.y1);
+          if (Math.hypot(qx - s.x, qy - s.y) < s.r + 1) { blocked = true; break; }
+        }
+        if (blocked) continue;
+        let cost = Math.abs(dy) * 1.1 + Math.abs(cx - ax) * 0.55;
+        // the slam-in overshoot grows upward: keep that headroom clear of other floaters too
+        const bt = { x0: b.x0 - hw * 0.25, x1: b.x1 + hw * 0.25, y0: cy - hT * 1.4, y1: b.y0 };
+        if (obs.some((o) => hits(bt, o))) cost += 12;
+        for (const o of soft) if (hits(b, o)) cost += 8;
+        for (const s of older) {
+          const qx = clamp(s.x, b.x0, b.x1), qy = clamp(s.y, b.y0, b.y1);
+          if (Math.hypot(qx - s.x, qy - s.y) < s.r + 1) cost += 14;
+        }
+        if (ladder && Math.abs(ax - ladder.x) < (ladder.w + f.w) / 2 + 26) {
+          if (cy > ladder.y - 6) cost += 30 + (cy - ladder.y) * 2;
+          if (Math.sign(cx - ladder.x) !== ladder.dir) cost += 10;
+        }
+        // a re-seated link stays behind the link that followed it
+        if (keep && ((cx - keep.x) * keep.dir > -4 || Math.abs(cx - ax) > 16)) cost += 40;
+        if (cost < bestCost) { bestCost = cost; best = [cx, cy]; }
+      }
+    }
+    return best;
   }
 
   // ------------------------------------------------------------------ public API
@@ -1333,9 +1649,72 @@
       fMeasure(f);
       f.x = clamp(f.x, f.w / 2 + 3, W - f.w / 2 - 3);
       if (f.kind === 'word') f.y = clearLedges(f);
-      this.makeRoom(f);
+      // a kick's score is laid out by the 'kick' event that follows in the same call (chain
+      // ladder); anything else makes room right away
+      if (f.kind === 'score') { f.roomDue = true; this._lastPop = f; } else this.makeRoom(f);
       this.floaters.push(f);
       if (this.floaters.length > 40) this.floaters.shift();
+    },
+    // Chain ladder: a kick's score never sits on its impact star. It goes above the star (its
+    // bottom >= 15 px over the contact point, clear of the star's spikes) and every further link
+    // of the same chain steps up and out along the chain, so 500 / 1600 x2 / 3200 x4 read as a
+    // climbing staircase. Player heads and co-op markers, the combo plaques, the HUD band and
+    // the other floaters are all kept clear; links hold still while the chain is live.
+    placeKick(f, d) {
+      const e = d.enemy, p = d.player, n = Math.max(1, d.combo || 1), idx = p && p.idx ? 1 : 0;
+      let ch = chains[idx];
+      if (n <= 1 || !ch) ch = chains[idx] = { dir: d.dir || (p && p.facing) || 1, list: [], stars: [] };
+      ch.list = ch.list.filter((o) => o.t < o.life - 0.1 && this.floaters.includes(o));
+      const now = G.Game.t;
+      ch.stars = ch.stars.filter((s) => now - s.t < 0.45);
+      const im = impactOf(d, e, n);
+      f.hold = 0.42; f.rise = 10; f.anchorB = true; f.chainLink = n;
+      const prev = ch.list[ch.list.length - 1];
+      let ladder = null;
+      if (prev) {
+        const pb = liveBox(prev), pcx = (pb.x0 + pb.x1) / 2;
+        ladder = { x: pcx, y: (pb.y0 + pb.y1) / 2, w: pb.x1 - pb.x0, dir: Math.abs(im.x - pcx) > 4 ? Math.sign(im.x - pcx) : ch.dir };
+      }
+      // fixed obstacles: player heads and co-op markers, the combo plaques, the Quake Stone
+      const fixed = [];
+      for (const q of G.Game.players) {
+        if (!q.alive && !q.dead) continue;
+        fixed.push({ x0: q.x - 4, x1: q.x + q.w + 4, y0: q.y - 17, y1: q.y + q.h });
+      }
+      fixed.push({ x0: 0, x1: 86, y0: 0, y1: 45 }, { x0: W - 86, x1: W, y0: 0, y1: 45 });
+      const L = G.level, soft = [];
+      if (L && L.quake && !L.quake.hidden) fixed.push({ x0: L.quake.x - 2, x1: L.quake.x + L.quake.w + 2, y0: L.quake.y - 7, y1: L.quake.y + L.quake.h + 2 });
+      if (L && L.plats) for (const q of L.plats) if (!q.isFloor && !q.isQuake && !q.hidden) soft.push({ x0: q.x, x1: q.x + q.w, y0: q.y - 2, y1: q.y + q.h + 2 });
+      const others = (skip) => {
+        const o2 = fixed.slice();
+        for (const o of this.floaters) if (o !== skip && o.t < o.life - 0.12 && !o.roomDue) o2.push(liveBox(o, 2.5));
+        return o2;
+      };
+      const older = ch.stars.map((s) => ({ x: s.x, y: s.y, r: s.r * 0.8 }));
+      // the new link: above its star (bottom >= 15 px over the contact point), climbing the ladder
+      const yBase = Math.min(im.y - 15, im.y - im.r - 2.5) - f.hBot;
+      const spot = bestSpot(f, im.x, yBase, 0, 60, others(f), soft, [im], older, ladder);
+      const [cx, cy] = spot || [clamp(im.x, f.w / 2 + 3, W - f.w / 2 - 3), Math.max(23 + f.hTop * 1.3, yBase)];
+      f.ox = f.tox = cx - f.x; f.oy = f.toy = cy - f.y;
+      f.roomDue = false;
+      // older links that the new star or the new number would cover step aside (eased)
+      // (only upward, and never past the link after it, so the staircase keeps its order)
+      const nb = liveBox(f, 1.5);
+      let succ = f;
+      for (let i = ch.list.length - 1; i >= 0; i--) {
+        const o = ch.list[i], ob = liveBox(o);
+        const qx = clamp(im.x, ob.x0, ob.x1), qy = clamp(im.y, ob.y0, ob.y1);
+        if (hits(ob, nb) || Math.hypot(qx - im.x, qy - im.y) < im.r + 1) {
+          const ocx = (ob.x0 + ob.x1) / 2, ocy = (ob.y0 + ob.y1) / 2 + o.hTop / 2 - o.hBot / 2;
+          const sb = liveBox(succ), keep = { x: (sb.x0 + sb.x1) / 2, dir: ladder ? ladder.dir : ch.dir };
+          const s2 = bestSpot(o, ocx, ocy, 0, 40, others(o), soft, [im], older, null, keep);
+          if (s2) { o.tox = s2[0] - o.x; o.toy = s2[1] - o.y + riseOf(o); }
+        }
+        succ = o;
+      }
+      ch.list.push(f);
+      ch.stars.push({ x: im.x, y: im.y, r: im.r, t: now });
+      if (ch.list.length > 10) ch.list.shift();
     },
     // A new score pops right where the last one did during a chain: shove every young floater it
     // would cover sideways by its full width (away from the newcomer) and a step up, cascading,
@@ -1362,11 +1741,17 @@
           } else dy += p.y0 - 1.5 - bb.y1; // no room either side: straight up
         }
         o.ox += dx; o.oy += dy;
+        if (o.tox != null) { o.tox += dx; o.toy += dy; }
         placed.push({ x0: b.x0 + dx, x1: b.x1 + dx, y0: b.y0 + dy, y1: b.y1 + dy });
       }
     },
     update(dt) {
-      for (const f of this.floaters) f.t += dt;
+      this.settleRoom();
+      const ek = 1 - Math.exp(-dt * 22);
+      for (const f of this.floaters) {
+        f.t += dt;
+        if (f.tox != null) { f.ox += (f.tox - f.ox) * ek; f.oy += (f.toy - f.oy) * ek; }
+      }
       this.floaters = this.floaters.filter((f) => f.t < f.life);
       const b = G.Game.boss;
       if (b && b.maxHp) {
@@ -1374,7 +1759,12 @@
         this.bossHpShown += (Math.max(0, b.hp) - this.bossHpShown) * Math.min(1, dt * 3);
       } else this.bossHpShown = null;
     },
-    clear() { this.floaters = []; this.bossHpShown = null; },
+    // scores that turned out not to be kicks (bonus coins, shatters, wisps, boss hits)
+    settleRoom() {
+      this._lastPop = null;
+      for (const f of this.floaters) if (f.roomDue) { f.roomDue = false; this.makeRoom(f); }
+    },
+    clear() { this.floaters = []; this.bossHpShown = null; chains[0] = chains[1] = null; this._lastPop = null; },
 
     prewarm() {
       if (this._warm) return;
@@ -1384,6 +1774,8 @@
         () => panelE(286, 228), () => panelE(172, 104),
         () => panelE(424, 226), () => panelE(262, 18, P_BOSS), () => tabletE(240, 134, 'cracked'), () => tabletE(252, 212, 'arch'),
         () => tabletE(250, 176, 'slab'), () => tabletE(250, 186, 'slab'), crownEmblemE, chainE, () => menuHaloE(164, 106),
+        kingCrownE, () => trophyE(46), () => trophyE(30), () => shopTileE(94, 55, 0), () => shopTileE(94, 55, 1),
+        () => heroE('p1_jump', 56), () => heroE('p2_jump', 56),
       ];
       const next = () => {
         const job = jobs.shift();
@@ -1444,6 +1836,7 @@
 
     // ---------------------------------------------------------------- floaters
     drawFloaters(c) {
+      this.settleRoom();
       const fl = this.floaters;
       if (!fl.length) return;
       const L = this._fl || (this._fl = []);
@@ -1454,13 +1847,23 @@
         const f = fl[i];
         const a = clamp((f.life - f.t) / 0.32, 0, 1);
         if (a <= 0.01) continue;
-        const rise = f.rise * outCubic(Math.min(1, f.t / 0.9)) + (f.kind === 'word' ? (f.t / f.life) * 2 : 0);
+        const rise = riseOf(f);
         let pk;
-        if (f.kind === 'score') pk = f.tier > 0 || f.big ? 1 + (0.22 + 0.1 * f.tier) * (1 - outCubic(f.t / 0.22)) : 0.6 + 0.4 * outBack(f.t / 0.16, 2);
+        if (f.kind === 'score') pk = f.tier > 0 || f.big ? 1 + (0.2 + 0.08 * f.tier) * (1 - outCubic(f.t / 0.22)) : 0.6 + 0.4 * outBack(f.t / 0.16, 2);
         else pk = 0.45 + 0.55 * outBack(f.t / 0.16, 3.6);
         const kk = Math.max(1, pk), hw = (f.w * kk) / 2;
         const x = clamp(f.x + f.ox, hw + 3, W - hw - 3);
-        let y = Math.max(23 + f.hTop * kk, f.y + f.oy - rise);
+        // chain links slam in growing upward from their rung, never down over the impact
+        let y = f.y + f.oy - rise - (f.anchorB ? f.hBot * (kk - 1) : 0);
+        // scores never sit on a hero's head or co-op marker: they yield upward
+        if (f.kind === 'score') {
+          for (const q of G.Game.players) {
+            if (!q.alive || x + hw < q.x - 3 || x - hw > q.x + q.w + 3) continue;
+            const top = q.y - 16;
+            if (y + f.hBot * kk > top && y - f.hTop * kk < q.y + q.h) y = top - f.hBot * kk - 0.5;
+          }
+        }
+        y = Math.max(23 + f.hTop * kk, y);
         const r = { x0: x - hw - 1, x1: x + hw + 1, y0: y - f.hTop * kk - 1, y1: y + f.hBot * kk + 1 };
         for (let it = 0; it < 6; it++) {
           let p = null;
@@ -1577,6 +1980,12 @@
           }
         },
       });
+      if (g.state === 'shop') {
+        // the shop panel carries the purse and owned levels: the plate only says where we're headed
+        const nd = G.WAVES[g.wave + 1], nl = nd && nd.boss ? 'FINAL WAVE' : `WAVE ${g.wave + 2}`;
+        items.push({ w: tw('NEXT', 6.5, ST.bodyDim) + 3 + tw(nl, 8.5, ST.lilac), d: (x, cy) => { const a = T(c, 'NEXT', x, cy, 6.5, ST.bodyDim, 'left'); T(c, nl, x + a + 3, cy, 8.5, ST.lilac, 'left'); } });
+        return this.plateRow(c, items);
+      }
       const nh = lives === 0 ? 1 : Math.min(lives, 5);
       const extra = lives > 5 ? `x${lives}` : '';
       items.push({
@@ -1600,7 +2009,10 @@
         const hi = String(Math.max(g.hiscore || 0, g.teamScore));
         items.push({ w: tw('HI', 6.5, ST.bodyGold) + 2.5 + Math.max(tw('8888888', 8.5, ST.lilac), tw(hi, 8.5, ST.lilac)), d: (x, cy) => { const a = T(c, 'HI', x, cy, 6.5, ST.bodyGold, 'left'); T(c, hi, x + a + 2.5, cy, 8.5, ST.lilac, 'left'); } });
       }
-      const GAP = 9;
+      this.plateRow(c, items);
+    },
+    plateRow(c, items) {
+      const g = G.Game, GAP = 9;
       let total = -GAP;
       for (const it of items) total += it.w + GAP;
       const w = Math.ceil((total + 14) / 8) * 8, h = 16, y = 2, x = Math.round(W / 2 - w / 2);
@@ -1615,7 +2027,7 @@
           c.fillStyle = 'rgba(255,255,255,0.12)'; c.fillRect(tx - GAP / 2 + 0.3, y + 4, 0.5, h - 8);
         }
       });
-      if (g.loop > 0) {
+      if (g.loop > 0 && g.state !== 'shop') {
         const lt = `LOOP ${g.loop + 1}`;
         T(c, lt, W / 2, y + h + 5.5, 6, ST.bodyPink, 'center');
       }
@@ -1726,12 +2138,18 @@
         c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(dx + 0.75, by, 0.5, bh);
       }
       if (dying) T(c, 'K.O.', bx + bw / 2, cy, 8, ST.gold, 'center', pulse(g.t * 1.5, 0.6));
-      // crack pips
-      const cx0 = bx + bw + 8;
+      // crack pips: hollow gold-outlined slots that fill and glow as the shell cracks
+      const cx0 = bx + bw + 8.5;
       for (let i = 0; i < need; i++) {
-        const on = i < crack;
+        const on = i < crack, x = cx0 + i * 9.5;
         const bump = on && b.state === 'dazed' ? 1 + 0.15 * Math.sin(g.t * 10 + i) : 1;
-        icon(c, on ? 'crackOn' : 'crackOff', cx0 + i * 8.5, cy, 10 * bump, 'center');
+        if (on) {
+          const a0 = c.globalAlpha, ge = comboGlowE(1), gr = 8.5 * bump;
+          c.globalCompositeOperation = 'lighter'; c.globalAlpha = a0 * (0.7 + 0.3 * Math.sin(g.t * 6 + i));
+          c.drawImage(ge.cv, x - gr, cy - gr, gr * 2, gr * 2);
+          c.globalCompositeOperation = 'source-over'; c.globalAlpha = a0;
+        }
+        icon(c, on ? 'crackOn' : 'crackOff', x, cy, 11.5 * bump, 'center');
       }
       // phase plaque (a flame joins it once the boss is enraged)
       const lab = `PHASE ${ROMAN[phase - 1] || phase}`;
@@ -1984,67 +2402,142 @@
       if (/LIFE/.test(n)) return 'heart';
       if (/QUAKE/.test(n)) return 'quake';
       if (/SHIELD|BUBBLE/.test(n)) return 'bubble';
-      if (/SWIFT|SPEED/.test(n)) return 'gem_swift';
+      if (/SWIFT|SPEED/.test(n)) return 'boot';
       if (/SPRING|JUMP/.test(n)) return 'spring';
       if (/HEAVY|HEAD/.test(n)) return 'heavy';
       return 'star';
     },
+    // what the team already owns of an item: [filled, max] level pips, or a count
+    shopOwned(it) {
+      const g = G.Game, u = g.upgrades || {}, n = (it.name || '').toUpperCase();
+      if (/LIFE/.test(n)) return { count: g.lives | 0 };
+      if (/QUAKE/.test(n)) return { lv: clamp(g.quake | 0, 0, 3), max: 3 };
+      if (/SHIELD|BUBBLE/.test(n)) return { lv: g.shieldNext ? 1 : 0, max: 1 };
+      if (/SWIFT|SPEED/.test(n)) return { lv: u.swift | 0, max: 2 };
+      if (/SPRING|JUMP/.test(n)) return { lv: u.boots | 0, max: 1 };
+      if (/HEAVY|HEAD/.test(n)) return { lv: u.heavy | 0, max: 2 };
+      return null;
+    },
+    // GLIMMER SHOP: a 3 x 2 grid of item tiles (supplies on top, permanent upgrades below) with
+    // big icons, owned-level pips and coin cost badges, a detail strip for the selected item and
+    // a wide green CONTINUE button. ↑↓ steps through the tiles in reading order.
     drawShop(c) {
       const g = G.Game;
       const items = g.shopItems();
-      const RH = 23, n = items.length;
-      const pw = 286, ph = 51 + n * RH + 16, px = W / 2 - pw / 2;
-      const py = Math.max(21, Math.round(254 - ph));
+      const n = items.length, cont = items.findIndex((it) => it.done);
+      const tiles = items.filter((it) => !it.done);
+      const pw = 326, ph = 230, px = Math.round(W / 2 - pw / 2), py = 24;
       const k = outBack((g.shopT || 1) / 0.3, 1.8);
       c.save(); c.translate(W / 2, py + ph / 2); c.scale(k, k); c.translate(-W / 2, -(py + ph / 2));
       panel(c, px, py, pw, ph);
-      T(c, "THE GLIMMER-TRADER'S NOOK", W / 2, py + 17, 12, ST.logo, 'center');
-      // resources
-      const chips = [
-        ['coin', String(g.coins | 0), ST.gold],
-        ['heart', String(g.lives | 0), ST.pink],
-        ['quake', `${g.quake | 0}/3`, ST.white],
-      ];
-      let cw = -12;
-      for (const ch of chips) cw += 10 + tw(ch[1], 8.5, ch[2]) + 12;
-      let cx = W / 2 - cw / 2;
-      const ry = py + 35;
-      for (const [ic, v, st] of chips) {
-        cx += icon(c, ic, cx, ry, 8.5) + 2;
-        cx += T(c, v, cx, ry, 8.5, st, 'left') + 12;
-      }
-      divider(c, W / 2, py + 44, pw - 40);
-      const sel = clamp(g.shopIdx | 0, 0, n - 1);
-      items.forEach((it, i) => {
-        const y = py + 51 + i * RH, on = i === sel;
-        const x0 = px + 14, x1 = px + pw - 14;
-        if (on) selFrame(c, x0, y, x1 - x0, RH - 3);
-        const dim = !it.ok;
-        well(c, x0 + 4, y + 2, 17, 16, 4, on ? 'rgba(255,200,90,0.35)' : null);
-        icon(c, this.shopIcon(it), x0 + 12.5, y + 10, 13, 'center', dim ? 0.4 : 1);
-        const nSt = dim ? ST.dimH : on ? ST.gold : ST.lilac;
-        T(c, it.name, x0 + 27, y + 6.2, 8.5, nSt, 'left');
-        T(c, it.desc || '', x0 + 27, y + 14.6, 6, dim ? ST.bodyDim : ST.body, 'left', dim ? 0.7 : 1);
-        if (!it.done) {
-          if (!it.ok) T(c, 'MAX', x1 - 7, y + 10, 8, ST.dimH, 'right');
-          else {
-            const afford = g.coins >= it.cost;
-            const pSt = afford ? ST.gold : ST.red;
-            const pwid = T(c, String(it.cost), x1 - 7, y + 10, 9.5, pSt, 'right');
-            icon(c, 'coin', x1 - 9 - pwid, y + 10, 8.5, 'right', afford ? 1 : 0.6);
-          }
-        } else T(c, 'GO!', x1 - 7, y + 10, 8.5, ST.green, 'right');
+      T(c, "THE GLIMMER-TRADER'S NOOK", W / 2, py + 16, 12, ST.logo, 'center');
+      // the purse: the only glimmer readout on screen while shopping (the HUD plate steps aside)
+      const cs = String(g.coins | 0), lab = 'GLIMMERS TO SPEND';
+      const pwid = Math.ceil(10 + 3 + tw(cs, 10, ST.gold) + 6 + tw(lab, 6, ST.bodyDim) + 18);
+      blit(c, pillE(pwid, 13, '#ffd34a'), W / 2 - pwid / 2 - 3, py + 31.5 - 6.5 - 3);
+      let wx = W / 2 - pwid / 2 + 9;
+      wx += icon(c, 'coin', wx, py + 31.5, 9) + 3;
+      wx += T(c, cs, wx, py + 31.5, 10, ST.gold, 'left') + 6;
+      T(c, lab, wx, py + 31.8, 6, ST.bodyDim, 'left');
+      const sel = clamp(g.shopIdx | 0, 0, n - 1), selIt = items[sel];
+      const TWD = 94, THT = 55, GAP = 7, gx0 = W / 2 - (TWD * 3 + GAP * 2) / 2, gy0 = py + 42;
+      let curX = 0, curY = 0;
+      tiles.forEach((it, i) => {
+        const col = i % 3, row = (i / 3) | 0;
+        const tx = gx0 + col * (TWD + GAP), ty = gy0 + row * (THT + 6);
+        const on = it === selIt;
+        if (on) { curX = tx; curY = ty; }
+        this.shopTile(c, it, tx, ty, TWD, THT, on);
       });
-      // hero-head cursor
-      const cyc = py + 51 + sel * RH + (RH - 3) / 2;
-      medallion(c, 0, px + 6 + Math.sin(g.t * 6) * 1.2, cyc, 7.5);
-      const fy = py + ph - 10;
-      if (g.shopMsg) T(c, g.shopMsg, W / 2, fy, 7.5, /Bought/.test(g.shopMsg) ? ST.bodyGreen : ST.bodyPink, 'center');
+      // detail strip for the selected item
+      const dx = gx0, dy = gy0 + THT * 2 + 6 + 6, dw = TWD * 3 + GAP * 2, dh = 27;
+      well(c, dx, dy, dw, dh, 5, 'rgba(255,200,110,0.16)');
+      const dIc = this.shopIcon(selIt), dDim = !selIt.ok;
+      icon(c, dIc, dx + 17, dy + dh / 2, 17, 'center', dDim ? 0.5 : 1);
+      T(c, selIt.name, dx + 32, dy + 9.5, 9.5, selIt.done ? ST.green : dDim ? ST.dimH : ST.gold, 'left');
+      const nextW = g.wave + 2, nextDef = G.WAVES[g.wave + 1];
+      const nextLab = nextDef && nextDef.boss ? 'THE FINAL WAVE' : `WAVE ${nextW}`;
+      const desc = selIt.done ? `${selIt.desc || 'Onward'}: ${nextLab}` : selIt.desc || '';
+      T(c, desc, dx + 32, dy + 19.5, 6.8, ST.body, 'left');
+      // status on the right: the shop's last message wins, then buy / need / maxed
+      const rx = dx + dw - 9, ry = dy + dh / 2;
+      if (g.shopMsg) T(c, g.shopMsg, rx, ry, 7.2, /Bought/.test(g.shopMsg) ? ST.bodyGreen : ST.bodyPink, 'right');
+      else if (selIt.done) T(c, 'JUMP: GO!', rx, ry, 8, ST.green, 'right', pulse(g.t, 0.7));
+      else if (!selIt.ok) T(c, 'MAXED OUT', rx, ry, 8, ST.teal, 'right');
+      else if (g.coins >= selIt.cost) T(c, 'JUMP TO BUY', rx, ry, 8, ST.gold, 'right', pulse(g.t, 0.7));
       else {
-        const hint = '↑↓ CHOOSE  ·  JUMP BUY  ·  CONTINUE WHEN READY';
-        T(c, hint, W / 2, fy, 6, ST.bodyDim, 'center');
+        const need = selIt.cost - (g.coins | 0);
+        const w1 = T(c, `NEED ${need} MORE`, rx, ry, 7.5, ST.pink, 'right');
+        icon(c, 'lock', rx - w1 - 3, ry, 8, 'right');
       }
+      // CONTINUE: a wide green button, always in view
+      const bw = 150, bh = 17, bx = W / 2 - bw / 2, by = dy + dh + 7;
+      const cOn = sel === cont;
+      blit(c, cached(`contbtn:${bw}x${bh}`, bw + 8, bh + 8, (g2, cw, ch, s) => {
+        const X = 4, Y = 4;
+        g2.save(); g2.shadowColor = 'rgba(0,0,0,0.7)'; g2.shadowBlur = 3 * s; g2.shadowOffsetY = 1.2 * s;
+        rr(g2, X, Y, bw, bh, bh / 2); g2.fillStyle = PAL.line; g2.fill(); g2.restore();
+        let gr = g2.createLinearGradient(0, Y, 0, Y + bh);
+        gr.addColorStop(0, '#7ff0a8'); gr.addColorStop(0.45, '#2fa860'); gr.addColorStop(1, '#16603a');
+        rr(g2, X + 0.6, Y + 0.6, bw - 1.2, bh - 1.2, bh / 2 - 0.6); g2.fillStyle = gr; g2.fill();
+        gr = g2.createLinearGradient(0, Y, 0, Y + bh);
+        gr.addColorStop(0, '#1e5a3a'); gr.addColorStop(1, '#0c2c1c');
+        rr(g2, X + 2, Y + 2, bw - 4, bh - 4, bh / 2 - 2); g2.fillStyle = gr; g2.fill();
+        g2.fillStyle = 'rgba(255,255,255,0.12)'; rr(g2, X + 5, Y + 2.6, bw - 10, bh * 0.28, 3); g2.fill();
+        rr(g2, X + 0.6, Y + 0.6, bw - 1.2, bh - 1.2, bh / 2 - 0.6); g2.lineWidth = 1; g2.strokeStyle = PAL.line; g2.stroke();
+      }), bx - 4, by - 4);
+      if (cOn) selFrame(c, bx - 1, by - 1, bw + 2, bh + 2, 0.9);
+      const cl = 'CONTINUE', clw = tw(cl, 9.5, ST.green), cy2 = by + bh / 2 + 0.2;
+      const ax = Math.sin(g.t * 6) * (cOn ? 1.6 : 0.6);
+      T(c, cl, W / 2 - 8, cy2, 9.5, ST.green, 'center');
+      icon(c, 'arrow', W / 2 - 8 + clw / 2 + 5 + ax, cy2, 9);
+      T(c, nextLab, bx + bw - 9, cy2 + 0.2, 6, ST.bodyGreen, 'right', 0.85);
+      if (cOn) { curX = bx - 10; curY = by + bh / 2 - 9; }
+      // hero-head cursor on the selected tile's corner (or beside CONTINUE)
+      const bob = Math.sin(g.t * 6) * 1.2;
+      if (cOn) medallion(c, 0, bx - 9 + bob, by + bh / 2, 7.5);
+      else medallion(c, 0, curX + 3 + bob * 0.5, curY + 3 - Math.abs(bob) * 0.6, 7.5);
+      T(c, '↑↓ CHOOSE  ·  JUMP BUY', W / 2, py + ph - 9.5, 6, ST.bodyDim, 'center');
       c.restore();
+    },
+    shopTile(c, it, x, y, w, h, on) {
+      const g = G.Game, maxed = !it.ok, afford = g.coins >= it.cost;
+      blit(c, shopTileE(w, h, maxed ? 2 : on ? 1 : 0), x - 4, y - 4);
+      if (on) selFrame(c, x - 0.5, y - 0.5, w + 1, h + 1);
+      const ic = this.shopIcon(it), cx = x + w / 2;
+      const lift = on ? -1.5 - Math.abs(Math.sin(g.t * 5)) * 1.6 : 0;
+      // a soft pedestal glow under the icon
+      if (!maxed) {
+        const a0 = c.globalAlpha; c.globalAlpha = a0 * (on ? 0.55 : 0.3);
+        const ge = comboGlowE(1); c.drawImage(ge.cv, cx - 18, y + 5, 36, 30); c.globalAlpha = a0;
+      }
+      icon(c, ic, cx, y + 19 + lift, ic === 'boot' ? 24 : 22, 'center', maxed ? 0.45 : afford || on ? 1 : 0.8);
+      if (on && !maxed) sparkle(c, cx + 13, y + 9 + lift, 2.6 + Math.sin(g.t * 5), 0.85, '#fff3c4');
+      T(c, it.name, cx, y + 36.5, 7.2, maxed ? ST.dimH : on ? ST.gold : ST.lilac, 'center');
+      // owned: level pips (or the life count) in the top-right corner
+      const own = this.shopOwned(it);
+      if (own && own.max) {
+        for (let i = 0; i < own.max; i++) icon(c, i < own.lv ? 'pipOn' : 'pipHollow', x + w - 7 - (own.max - 1 - i) * 6, y + 7, 5.5, 'center');
+      } else if (own && own.count != null) {
+        const s = `x${own.count}`, sw = tw(s, 6, ST.bodyPink);
+        icon(c, 'heart', x + w - 6 - sw - 1.5, y + 7, 6, 'right');
+        T(c, s, x + w - 5, y + 7.2, 6, ST.bodyPink, 'right');
+      }
+      // cost badge (coin + price), or the MAXED stamp
+      const by = y + h - 8.5;
+      if (maxed) {
+        const mw = tw('MAXED', 6.5, ST.bodyB) + 14;
+        blit(c, pillE(mw, 11, '#62e6d4'), cx - mw / 2 - 3, by - 5.5 - 3);
+        T(c, 'MAXED', cx, by + 0.2, 6.5, ST.bodyB, 'center');
+      } else {
+        const cs = String(it.cost), st = afford ? ST.gold : ST.red;
+        const bw = Math.ceil(7 + 2 + tw(cs, 8, st) + 12 + (afford ? 0 : 7));
+        blit(c, pillE(bw, 11, afford ? '#ffd34a' : '#ff5a4a'), cx - bw / 2 - 3, by - 5.5 - 3);
+        let bx = cx - bw / 2 + 6;
+        if (!afford) bx += icon(c, 'lock', bx, by, 7) + 1.5;
+        bx += icon(c, 'coin', bx, by, 7.5) + 2;
+        T(c, cs, bx, by + 0.2, 8, st, 'left');
+      }
     },
     drawPause(c) {
       const g = G.Game;
@@ -2228,35 +2721,48 @@
       }
       c.restore();
     },
-    // REALM CLEARED: an arched stone tablet under a crown roundel, the title on a banner draped
-    // across it (overhanging both sides), then the score and the run's stats
+    // REALM CLEARED: the hero(es) leap on the left in a golden sunburst, holding Gorgemaw's
+    // crystal crown aloft in a fountain of gems; on the right the arched results tablet under a
+    // trophy roundel, the title on a banner draped across it, then the score and the run's stats.
     drawVictory(c) {
       const g = G.Game, vt = g.victoryT || 0;
       const info = runInfo();
-      const pw = 252, ph = 212, px = W / 2 - pw / 2, py = 38;
+      const pw = 252, ph = 212, px = W / 2 - pw / 2, py = 38, TX = px + pw / 2;
+      // the heroes take the side columns the tablet leaves open (P1 left with the crown; in
+      // co-op P2 right with the trophy)
+      this.victoryStage(c, 0, 58, 132, vt);
+      if (g.players.length > 1) this.victoryStage(c, 1, W - 58, 132, vt);
+      else this.victoryStage(c, -1, W - 58, 132, vt);
       const k = outBack(vt / 0.45, 1.6);
-      c.save(); c.translate(W / 2, py + ph / 2); c.scale(k, k); c.translate(-W / 2, -(py + ph / 2));
+      c.save(); c.translate(TX, py + ph / 2); c.scale(k, k); c.translate(-TX, -(py + ph / 2));
       tablet(c, px, py, pw, ph, 'arch');
       // celebratory twinkles in the arch
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 8; i++) {
         const ph2 = g.t * 2.5 + i * 1.3;
         const sx = px + 34 + ((i * 53) % (pw - 68)), sy = py + 26 + ((i * 29) % 22);
         sparkle(c, sx, sy, 2.4 + 1.6 * Math.sin(ph2), 0.35 + 0.35 * Math.sin(ph2), i % 3 ? '#ffe9a0' : '#9ff5e8');
       }
       const ce = crownEmblemE(), bob = Math.sin(g.t * 2.2) * 0.8;
-      blit(c, ce, W / 2 - 30, py + 8 - 25 + bob);
-      for (let i = 0; i < 3; i++) {
-        const ph2 = g.t * 3 + i * 2.1;
-        sparkle(c, W / 2 + [-15, 14, 2][i], py - 6 + [6, 2, -6][i] + bob, 2.6 + 1.4 * Math.sin(ph2), 0.5 + 0.5 * Math.sin(ph2), '#fff6d0');
+      blit(c, ce, TX - 30, py + 8 - 25 + bob);
+      for (let i = 0; i < 4; i++) {
+        const ph2 = g.t * 3 + i * 1.7;
+        glint(c, TX + [-19, 18, 3, -6][i], py - 9 + [8, 1, -8, -3][i] + bob, 3.2 + 1.6 * Math.sin(ph2), 0.55 + 0.45 * Math.sin(ph2), i % 2 ? '#9ff5e8' : '#ffe08a');
       }
       const ty = py + 43, tk = outBack((vt - 0.15) / 0.35, 2.2);
-      ribbon(c, W / 2, ty, 218, 26, 'plum', clamp(outBack((vt - 0.05) / 0.35, 1.4), 0, 1.2));
-      T(c, 'REALM CLEARED!', W / 2, ty - 0.5, 21, ST.logo, 'center', 1, tk);
-      T(c, 'GORGEMAW, THE HOLLOW KING, IS TOPPLED', W / 2, py + 64, 6.5, ST.bodyDim, 'center');
+      ribbon(c, TX, ty, 218, 26, 'plum', clamp(outBack((vt - 0.05) / 0.35, 1.4), 0, 1.2));
+      T(c, 'REALM CLEARED!', TX, ty - 0.5, 21, ST.logo, 'center', 1, tk);
+      // glints flare along the title
+      if (tk > 0.6) {
+        for (let i = 0; i < 5; i++) {
+          const ph2 = g.t * 2.7 + i * 2.3, a = 0.5 + 0.5 * Math.sin(ph2);
+          glint(c, TX - 92 + i * 46 + ((i * 17) % 9), ty - 12 + ((i * 23) % 22), 2.6 + 2.4 * a, a, i % 2 ? '#ffffff' : '#ffe08a');
+        }
+      }
+      T(c, 'GORGEMAW, THE HOLLOW KING, IS TOPPLED', TX, py + 64, 6.5, ST.bodyDim, 'center');
       const sc = Math.floor(g.teamScore * outCubic((vt - 0.35) / 0.9));
-      T(c, 'SCORE', W / 2, py + 76, 6.5, ST.bodyGold, 'center');
-      T(c, String(Math.max(0, sc)), W / 2, py + 90, 17, ST.white, 'center');
-      divider(c, W / 2, py + 103, pw - 70);
+      T(c, 'SCORE', TX, py + 76, 6.5, ST.bodyGold, 'center');
+      T(c, String(Math.max(0, sc)), TX, py + 90, 17, ST.white, 'center');
+      divider(c, TX, py + 103, pw - 70);
       const rows = [
         ['flag', 'Waves cleared', `${Math.max(info.waves, g.wave + 1)} / ${G.WAVES.length}`, ST.white],
         ['grub', 'Critters knocked out', String(info.kicks), ST.white],
@@ -2275,10 +2781,82 @@
         T(c, lab, rx0 + 9 - off, y, 7, ST.body, 'left', a);
         T(c, val, rx1 + off, y, 8.5, st, 'right', a);
       });
-      T(c, 'But the Hollow stirs again… faster, angrier.', W / 2, py + 177, 6.5, ST.bodyPink, 'center', clamp((vt - 1.4) / 0.3, 0, 1));
-      if (vt > 2) T(c, `PRESS JUMP FOR LOOP ${g.loop + 2}`, W / 2, py + 193, 9, ST.gold, 'center', clamp((vt - 2) / 0.2, 0, 1) * pulse(g.t, 0.65));
+      T(c, 'But the Hollow stirs again… faster, angrier.', TX, py + 177, 6.5, ST.bodyPink, 'center', clamp((vt - 1.4) / 0.3, 0, 1));
+      if (vt > 2) T(c, `PRESS JUMP FOR LOOP ${g.loop + 2}`, TX, py + 193, 9, ST.gold, 'center', clamp((vt - 2) / 0.2, 0, 1) * pulse(g.t, 0.65));
       if (info.newBest) this.newBestBadge(c, px + pw - 22, py + 84, 1.2, vt);
       c.restore();
     },
+    // a hero bounces in a slow golden sunburst holding up the Hollow King's crown (P1) or the
+    // trophy (P2), with a fountain of gems and crisp glints around the prize
+    // idx -1: no hero (solo), the trophy hovers alone in P2's column instead
+    victoryStage(c, idx, HX, HY, vt) {
+      const g = G.Game, t = g.t, ped = idx < 0;
+      const ek = outBack(clamp((vt - 0.2 - Math.abs(idx) * 0.12) / 0.5, 0, 1), 1.9);
+      if (ek <= 0.01) return;
+      const a0 = c.globalAlpha;
+      // sunburst: vector wedges sharing one cached gradient (no rotated image blits)
+      c.save(); c.translate(HX, HY - 10); c.rotate(t * 0.22 * (idx ? -1 : 1)); c.scale(ek, ek);
+      c.globalAlpha = a0 * clamp(vt / 0.5, 0, 1);
+      c.fillStyle = vicRayGrad(c); c.beginPath();
+      for (let i = 0; i < 16; i++) { const w0 = (i / 16) * TAU; c.moveTo(0, 0); c.arc(0, 0, 104, w0, w0 + TAU / 38); c.closePath(); }
+      c.fill(); c.restore();
+      const ge = comboGlowE(1);
+      c.globalCompositeOperation = 'lighter'; c.globalAlpha = a0 * 0.42 * clamp(ek, 0, 1);
+      c.drawImage(ge.cv, HX - 56 * ek, HY - 66 * ek, 112 * ek, 112 * ek);
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = a0;
+      const DH = 56;
+      const e = ped ? null : heroE(`p${idx + 1}_jump`, DH) || heroE(`p${idx + 1}_idle1`, DH) || heroE(`p${idx + 1}_idle`, DH);
+      // a springy victory hop: squash on the ground, stretch in the air
+      const b = ped ? 0 : Math.abs(Math.sin(t * 3.3 + idx * 1.35));
+      const hop = -b * 9 * ek, sq = ped ? 0 : Math.max(0, 1 - b / 0.22);
+      const sx = (1 + 0.07 * sq) * ek, sy = (1 - 0.09 * sq + 0.04 * (1 - sq) * b) * ek;
+      const feet = HY + DH * 0.55;
+      // a soft shadow on the cave floor below
+      if (!ped) {
+        const shk = clamp(1 + hop / 20, 0.5, 1);
+        c.globalAlpha = a0 * 0.4 * ek * shk; c.fillStyle = '#05020a';
+        c.beginPath(); c.ellipse(HX, feet + 3, 21 * shk, 3 * shk, 0, 0, TAU); c.fill();
+        c.globalAlpha = a0;
+      }
+      if (e) {
+        c.save(); c.translate(HX, feet + hop); c.scale(idx ? -sx : sx, sy);
+        c.drawImage(e.cv, -e.w / 2, -e.h + 5, e.w, e.h);
+        c.restore();
+      }
+      // the prize, raised overhead item-get style, with a pulsing golden glow
+      const crown = idx === 0;
+      const pw0 = crown ? 42 : ped ? 46 : 30;
+      const pe = crown ? kingCrownE() : trophyE(pw0);
+      const cw = pw0 * ek, chh = cw * (pe.h / pe.w);
+      // solo: the trophy hovers alone in the column, bobbing
+      const top = ped ? HY + chh * 0.5 + Math.sin(t * 2.4) * 3 : feet + hop - DH * sy;
+      const cx = HX + (idx ? -1 : 1), cyB = top + (ped ? 0 : 2.5) * ek;
+      c.globalCompositeOperation = 'lighter'; c.globalAlpha = a0 * (0.6 + 0.2 * Math.sin(t * 5 + idx));
+      c.drawImage(ge.cv, cx - cw, cyB - chh * 0.5 - cw * 0.85, cw * 2, cw * 1.7);
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = a0;
+      c.save(); c.translate(cx, cyB); c.rotate(Math.sin(t * 3.3 + idx) * 0.05);
+      c.drawImage(pe.cv, -cw / 2, -chh, cw, chh);
+      c.restore();
+      // gems fountain off the prize; crisp glints twinkle round it
+      if (ek > 0.6) {
+        gemBurst(c, cx, cyB - chh * 0.85, t + idx * 0.37, 10, 58);
+        for (let i = 0; i < 6; i++) {
+          const ph2 = t * 3.1 + i * 1.9 + idx, a = 0.5 + 0.5 * Math.sin(ph2);
+          const ang = -Math.PI / 2 + (i - 2.5) * 0.55, rad = cw * 0.72 + (i % 2) * 7;
+          glint(c, cx + Math.cos(ang) * rad, cyB - chh * 0.55 + Math.sin(ang) * rad, 2.4 + 2.6 * a, a, i % 3 ? '#ffe08a' : '#9ff5e8');
+        }
+        for (let i = 0; i < 4; i++) {
+          const ph2 = t * 2.3 + i * 2.6 + idx * 2, a = 0.4 + 0.4 * Math.sin(ph2);
+          glint(c, HX + [-40, 40, -36, 38][i] * (idx ? -1 : 1), HY + [-26, -8, 34, 26][i], 2 + 1.6 * a, a, i % 2 ? '#d9a8ff' : '#ffffff');
+        }
+      }
+    },
   };
+  // a kick's score floater was popped by game.award() just before this event, in the same call
+  G.on('kick', (d) => {
+    const U = G.UI, f = U._lastPop;
+    U._lastPop = null;
+    if (!f || !f.roomDue || f.kind !== 'score' || !d || !d.enemy) return;
+    try { U.placeKick(f, d); } catch (err) { f.roomDue = true; }
+  });
 })();

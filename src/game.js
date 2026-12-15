@@ -469,7 +469,7 @@
 
     // ------------------------------------------------------------ shop
     openShop() {
-      this.state = 'shop'; this.shopIdx = 0; this.shopMsg = ''; this.shopT = 0; this.musicBoost = 0;
+      this.state = 'shop'; this.shopIdx = 0; this.shopCol = 0; this.shopMsg = ''; this.shopT = 0; this.musicBoost = 0;
       this.pickups = []; this.wisps = [];
       G.Audio.music('shop');
     },
@@ -490,8 +490,14 @@
       this.shopT += dt;
       if (this.shopT < 0.4) return;
       const items = this.shopItems();
-      if (m.up) { this.shopIdx = (this.shopIdx + items.length - 1) % items.length; sfx().select(); }
-      if (m.down) { this.shopIdx = (this.shopIdx + 1) % items.length; sfx().select(); }
+      // the shop is a 3x2 grid of item cards (row-major 0-5) with CONTINUE (6) below it
+      const COLS = 3, GRID = items.length - 1, i = this.shopIdx, col = i % COLS;
+      let n = i;
+      if (m.left) n = i === GRID ? GRID - 1 : (i + GRID - 1) % GRID;
+      if (m.right) n = i === GRID ? 0 : (i + 1) % GRID;
+      if (m.up) n = i === GRID ? GRID - COLS + this.shopCol : i >= COLS ? i - COLS : GRID;
+      if (m.down) n = i === GRID ? this.shopCol : i < GRID - COLS ? i + COLS : GRID;
+      if (n !== i) { if (n < GRID) this.shopCol = n % COLS; else this.shopCol = col; this.shopIdx = n; sfx().select(); }
       if (G.Input.key('Backspace')) { this.startWave(this.wave + 1); return; }
       if (m.confirm) {
         const it = items[this.shopIdx];
