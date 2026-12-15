@@ -2,7 +2,7 @@
 (function () {
   const G = window.G;
   let ctx = null, master, sfxBus, musBus, noiseBuf;
-  let muted = localStorage.getItem('thunk_muted') === '1';
+  let muted = G.store.get('thunk_muted') === '1';
   let musicMood = null, nextNote = 0, step = 0, timer = null;
 
   const midi = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -118,9 +118,12 @@
     init,
     sfx: new Proxy(sfx, { get: (o, k) => (...a) => { if (ctx && !muted && o[k]) o[k](...a); } }),
     music(mood) { if (mood !== musicMood) { musicMood = mood; step = 0; } },
+    // stop the scheduler + silence output while the page is hidden; resume on return
+    suspend() { if (!ctx) return; if (timer) { clearInterval(timer); timer = null; } if (ctx.state === 'running') ctx.suspend(); },
+    resume() { if (!ctx) return; if (ctx.state === 'suspended') ctx.resume(); if (!timer) { nextNote = 0; timer = setInterval(schedule, 25); } },
     toggleMute() {
       muted = !muted;
-      localStorage.setItem('thunk_muted', muted ? '1' : '0');
+      G.store.set('thunk_muted', muted ? '1' : '0');
       if (master) master.gain.value = muted ? 0 : 0.5;
       return muted;
     },

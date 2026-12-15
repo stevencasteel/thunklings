@@ -1,0 +1,14 @@
+{
+  "name": "thunklings-qa",
+  "private": true,
+  "description": "Verification gate + deterministic capture harness for Thunklings (the game itself has no build step).",
+  "scripts": {
+    "lint": "cd ../.. && tools/qa/node_modules/.bin/eslint --max-warnings 0 -c tools/qa/eslint.config.js src tools/qa/capture.js tools/qa/check.js",
+    "capture": "node capture.js",
+    "check": "node check.js"
+  },
+  "devDependencies": {
+    "eslint": "^9.0.0",
+    "globals": "^15.0.0"
+  }
+}

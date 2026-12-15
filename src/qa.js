@@ -1,0 +1,355 @@
+// QA bridge. Inert unless the page URL has ?qa=1. Loaded first so it can seed Math.random
+// before anything else runs. In QA mode main.js does not start the realtime loop: a headless
+// driver (tools/qa/capture.js) steps the fixed-timestep simulation explicitly with QA.step(),
+// renders with QA.render() and screenshots exact frames. window.QA is the whole interface.
+(function () {
+  if (!/[?&]qa=1(&|$)/.test(location.search)) return;
+  window.QA_MODE = true;
+
+  // ---------------------------------------------------------------- deterministic RNG
+  const params = new URLSearchParams(location.search);
+  let rs = 0;
+  const seed = (s) => { rs = (s >>> 0) || 1; };
+  Math.random = function () {
+    rs = (rs + 0x6d2b79f5) | 0;
+    let t = Math.imul(rs ^ (rs >>> 15), 1 | rs);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const SEED = +params.get('seed') || 1337;
+  seed(SEED);
+
+  // ---------------------------------------------------------------- error capture
+  const log = { consoleErrors: [], consoleWarnings: [], pageErrors: [] };
+  addEventListener('error', (e) => log.pageErrors.push(String((e.error && e.error.stack) || e.message)));
+  addEventListener('unhandledrejection', (e) => log.pageErrors.push('unhandledrejection: ' + String(e.reason)));
+  const ce = console.error.bind(console), cw = console.warn.bind(console);
+  console.error = (...a) => { log.consoleErrors.push(a.map((x) => (x && x.stack) || String(x)).join(' ')); ce(...a); };
+  console.warn = (...a) => { log.consoleWarnings.push(a.map(String).join(' ')); cw(...a); };
+
+  const G = () => window.G;
+  const STEP = 1 / 120;
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const held = new Set();
+
+  function key(code, down) {
+    if (down) held.add(code); else held.delete(code);
+    dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code, bubbles: true }));
+  }
+  function releaseAll() { for (const c of [...held]) key(c, false); }
+
+  // ---------------------------------------------------------------- god mode (players can't die)
+  let godOn = false, realHurt = null;
+  function god(on) {
+    const g = G().Game;
+    if (on && !godOn) { realHurt = g.hurt; g.hurt = function () {}; godOn = true; }
+    if (!on && godOn) { g.hurt = realHurt; godOn = false; }
+  }
+
+  // ---------------------------------------------------------------- state helpers
+  function allSeen() {
+    const s = {};
+    for (const k of Object.keys(G().ENEMIES)) s[k] = true;
+    s.boss = true; s.wisp = true;
+    return s;
+  }
+  // Hard reset to a clean title screen with a fresh RNG stream.
+  function restoreState(s = SEED) {
+    const g = G().Game;
+    releaseAll(); god(false); seed(s);
+    G().store.set = function () {}; // never write the player's real hi-score/settings from QA runs
+    G().Level.build();
+    if (G().FX.clear) G().FX.clear();
+    if (G().UI.clear) G().UI.clear();
+    Object.assign(g, {
+      players: [], enemies: [], pickups: [], wisps: [], boss: null, spawnQ: [],
+      paused: false, shake: 0, hitstop: 0, flashT: 0, toastT: 0, bannerT: 0, t: 0, loop: 0, wave: 0,
+      lives: g.diff.lives, coins: 0, quake: 3, upgrades: { swift: 0, boots: 0, heavy: 0 }, seen: {}, cards: [],
+      musicBoost: 0, menuIdx: 0, diffKey: 'normal', hiscore: 120000,
+    });
+    g.def = G().WAVES[0];
+    g.toTitle();
+    G().emit('qaReset', {});
+  }
+  // Start a run straight into wave `waveIdx` (0-based) with every intro card already seen.
+  function begin(waveIdx, n = 1, o = {}) {
+    const g = G().Game;
+    g.diffKey = o.diff || 'normal';
+    g.newRun(n);
+    g.seen = o.seen || allSeen();
+    if (o.loop) g.loop = o.loop;
+    g.startWave(waveIdx);
+    if (o.coins != null) g.coins = o.coins;
+    return g;
+  }
+  function step(sec) { const n = Math.max(1, Math.round(sec / STEP)); for (let i = 0; i < n; i++) G().Game.update(STEP); }
+  function stepUntil(pred, maxSec = 5) {
+    const n = Math.round(maxSec / STEP);
+    for (let i = 0; i < n; i++) { if (pred()) return true; G().Game.update(STEP); }
+    return !!pred();
+  }
+  // Put an enemy on a ledge (or the floor) at centre x, walking.
+  function put(type, x, platY, o = {}) {
+    const g = G().Game;
+    const e = new (G().Enemy)(type, { tier: o.tier || 0 });
+    e.x = x - e.w / 2; e.y = platY - e.h; e.dir = o.dir || 1; e.state = 'walk'; e.t = 1; e.onGround = true;
+    if (o.angry) e.angry = true;
+    g.enemies.push(e);
+    return e;
+  }
+  function placePlayer(p, x, y) { p.x = x - p.w / 2; p.y = y - p.h; p.vx = 0; p.vy = 0; p.onGround = true; p.invuln = 0; }
+  const ledgeY = { top: 96, mid: 146, low: 196, floor: 246 };
+
+  // ---------------------------------------------------------------- scenarios (shot list)
+  const SCENARIOS = {
+    '00_title': {
+      note: 'Title screen with menu, critter parade and heroes (attract mode).',
+      run() { step(3.2); },
+    },
+    '01_threat_card': {
+      note: 'First appearance of a new enemy type (STINGWING) — the intro card shown before wave 4.',
+      run() { const seen = allSeen(); delete seen.sting; begin(3, 1, { seen }); step(1.0); },
+    },
+    '02_wave_intro': {
+      note: 'Opening of wave 1: wave banner, first critter emerging from the top-left burrow, solo player on the floor.',
+      run() { begin(0, 1); stepUntil(() => G().Game.enemies.length > 0, 4); step(0.05); },
+    },
+    '03_combat_chain': {
+      note: '2-player co-op, late wave 10. P1 has just kicked a flipped critter that is bowling through others (chain combo); P2 is head-bumping the ledge under a critter; mixed enemy roster on all tiers.',
+      run() {
+        const g = begin(9, 2); god(true);
+        g.spawnQ = []; g.bannerT = 0; g.waveT = 20; g.coins = 23;
+        const [p1, p2] = g.players;
+        p1.score = 41210; p2.score = 39550;
+        const a = put('grub', 150, ledgeY.floor, { dir: 1 });
+        put('quill', 196, ledgeY.floor, { dir: -1, angry: true });
+        const c = put('blob', 236, ledgeY.floor, { dir: -1 });
+        put('grub', 64, ledgeY.low, { dir: 1, tier: 1 });
+        put('rime', 360, ledgeY.low, { dir: -1 });
+        put('sting', 420, ledgeY.mid, { dir: -1 });
+        put('mole', 210, ledgeY.mid, { dir: 1, tier: 2 });
+        put('quill', 90, ledgeY.top, { dir: 1 });
+        put('grub', 330, ledgeY.top, { dir: -1, tier: 3 });
+        const bat = put('bat', 400, ledgeY.top + 8);
+        bat.perch = { p: G().level.plats.find((p) => p.y === ledgeY.top && p.x > 200), x: 400 };
+        bat.state = 'perch'; bat.cool = 99;
+        for (let x = 330; x < 390; x += 8) { const pl = G().level.plats.find((p) => p.y === ledgeY.low && p.x > 200); pl.freeze(x); }
+        step(0.05);
+        a.daze(); c.daze(); step(0.45);
+        placePlayer(p1, 138, ledgeY.floor); p1.facing = 1;
+        placePlayer(p2, 64, ledgeY.floor); p2.facing = 1;
+        g.kick(p1, a);
+        stepUntil(() => g.hitstop <= 0, 0.3);
+        key('ArrowUp', true); step(0.03);
+        stepUntil(() => p1.combo >= 2, 0.6);
+        step(0.05); key('ArrowUp', false);
+      },
+    },
+    '04_quake_impact': {
+      note: 'Wave 6: P1 head-bumps the Quake Stone, flipping every grounded critter on every ledge at once (peak impact frame).',
+      run() {
+        const g = begin(5, 1); god(true);
+        g.spawnQ = []; g.bannerT = 0; g.waveT = 20; g.coins = 11;
+        g.players[0].score = 61280;
+        put('grub', 80, ledgeY.top, { dir: 1 }); put('rime', 360, ledgeY.top, { dir: -1 });
+        put('quill', 30, ledgeY.mid, { dir: 1 }); put('sting', 250, ledgeY.mid, { dir: -1 });
+        put('grub', 120, ledgeY.low, { dir: 1, tier: 1 }); put('quill', 380, ledgeY.low, { dir: -1, tier: 2 });
+        put('grub', 60, ledgeY.floor, { dir: 1 });
+        step(0.1);
+        placePlayer(g.players[0], 240, ledgeY.floor);
+        key('KeyW', true);
+        stepUntil(() => g.quake < 3, 0.6);
+        key('KeyW', false);
+        step(0.06);
+      },
+    },
+    '05_shop': {
+      note: "Between-wave shop (after the wave-3 bonus round) with 19 glimmers to spend.",
+      run() {
+        const g = begin(2, 1); g.coins = 19; g.quake = 1; g.players[0].score = 22400;
+        g.openShop(); g.shopIdx = 3; step(0.5);
+      },
+    },
+    '06_boss_leap': {
+      note: 'Final wave: GORGEMAW mid-leap from its centre ledge down onto the floor (a stomp that stuns grounded players), minions roaming.',
+      run() {
+        const g = begin(11, 1); god(true);
+        g.players[0].score = 172900; g.coins = 8;
+        stepUntil(() => g.boss && g.boss.state === 'walk', 8);
+        put('grub', 90, ledgeY.low, { dir: 1 }); put('quill', 400, ledgeY.low, { dir: -1 });
+        put('grub', 60, ledgeY.top, { dir: 1, tier: 1 });
+        step(0.3);
+        placePlayer(g.players[0], 300, ledgeY.floor);
+        g.boss.act(g);
+        if (g.boss.state !== 'leap') { g.boss.setState('walk'); g.boss.act(g); }
+        stepUntil(() => g.boss.state !== 'leap' || g.boss.t > g.boss.leap.dur * 0.8, 2);
+      },
+    },
+    '07_boss_belly_hit': {
+      note: 'GORGEMAW cracked and flipped belly-up; P1 lands the damaging hit (impact frame shortly after the hit).',
+      run() {
+        const g = begin(11, 1); god(true);
+        g.players[0].score = 181400;
+        stepUntil(() => g.boss && g.boss.state === 'walk', 8);
+        placePlayer(g.players[0], 400, ledgeY.floor);
+        const b = g.boss;
+        b.leap = { x0: b.x, y0: b.y, x1: 150, y1: G().FLOOR_Y - b.h, arc: 60, dur: 0.85, plat: G().level.floor, stomp: false };
+        b.onGround = false; b.setState('leap');
+        stepUntil(() => b.state === 'walk', 2);
+        b.crackHit(99, g);
+        stepUntil(() => b.onGround && b.state === 'dazed', 1.5); step(0.3);
+        const p = g.players[0]; placePlayer(p, b.cx - 20, ledgeY.floor); p.facing = 1;
+        const hp = b.hp; p.x = b.x + 8;
+        stepUntil(() => b.hp < hp, 0.5);
+        step(0.24);
+      },
+    },
+    '08_boss_death': {
+      note: 'Killing blow: GORGEMAW in its death throes (dying state) mid-explosion.',
+      run() {
+        const g = begin(11, 1); god(true);
+        g.players[0].score = 201900;
+        stepUntil(() => g.boss && g.boss.state === 'walk', 8);
+        placePlayer(g.players[0], 400, ledgeY.floor);
+        const b = g.boss; b.hp = 1;
+        b.crackHit(99, g);
+        stepUntil(() => b.onGround && b.state === 'dazed', 1.5); step(0.2);
+        const p = g.players[0]; placePlayer(p, b.cx, b.y + b.h); p.x = b.x + 10; p.y = b.y + b.h - p.h;
+        stepUntil(() => b.state === 'dying', 0.5);
+        step(1.4);
+      },
+    },
+    '09_victory': {
+      note: 'Realm cleared screen after the boss dies.',
+      run() {
+        const g = begin(11, 1); god(true);
+        g.players[0].score = 226900;
+        stepUntil(() => g.boss && g.boss.state === 'walk', 8);
+        const b = g.boss; b.hp = 1; b.crackHit(99, g);
+        stepUntil(() => b.onGround && b.state === 'dazed', 1.5);
+        const p = g.players[0]; p.x = b.x + 10; p.y = b.y + b.h - p.h;
+        stepUntil(() => g.state === 'victory', 8);
+        step(2.6);
+      },
+    },
+    '10_game_over': {
+      note: 'Game over screen after the last life is lost on wave 7.',
+      run() {
+        const g = begin(6, 1); g.lives = 0; g.players[0].score = 88150;
+        step(1.0);
+        g.hurt(g.players[0]);
+        stepUntil(() => g.state === 'gameover', 5);
+        step(1.8);
+      },
+    },
+  };
+
+  // ---------------------------------------------------------------- telemetry
+  function snapshot() {
+    const g = G().Game, FX = G().FX, UI = G().UI;
+    const counts = {};
+    for (const e of g.enemies) counts[e.state] = (counts[e.state] || 0) + 1;
+    const fxArrays = {};
+    for (const [k, v] of Object.entries(FX)) if (Array.isArray(v)) fxArrays[k] = v.length;
+    const pick = {};
+    for (const k of g.pickups) pick[k.kind] = (pick[k.kind] || 0) + 1;
+    return {
+      state: g.state, paused: !!g.paused, wave: g.wave + 1, waveTitle: g.def ? g.def.title : null, loop: g.loop,
+      t: r1(g.t), difficulty: g.diffKey, nPlayers: g.nPlayers, lives: g.lives, coins: g.coins, quakeCharges: g.quake,
+      spawnQueue: g.spawnQ ? g.spawnQ.length : 0, bannerVisible: g.state === 'play' && g.bannerT > 0,
+      toast: g.toastT > 0 ? g.toast : null,
+      players: g.players.map((p) => ({ idx: p.idx, x: r1(p.x), y: r1(p.y), alive: p.alive, dead: p.dead, out: p.out, onGround: p.onGround, score: p.score, combo: p.combo, shield: !!p.shield, stunned: p.stunT > 0 })),
+      enemies: g.enemies.map((e) => ({ type: e.type, state: e.state, tier: e.tier, angry: !!e.angry, frenzy: !!e.frenzy, x: r1(e.x), y: r1(e.y) })),
+      enemyStates: counts,
+      boss: g.boss ? { state: g.boss.state, hp: g.boss.hp, maxHp: g.boss.maxHp, crack: g.boss.crack, crackNeeded: g.diff.crack, phase: g.boss.phase, x: r1(g.boss.x), y: r1(g.boss.y), onGround: g.boss.onGround } : null,
+      pickups: pick, wisps: g.wisps.length,
+      fx: Object.assign({ floaters: UI.floaters ? UI.floaters.length : 0, shake: r2(g.shake), hitstop: r2(g.hitstop), flash: r2(g.flashT) }, fxArrays, FX.stats ? FX.stats() : {}),
+      shop: g.state === 'shop' ? g.shopItems().map((i) => ({ name: i.name, cost: i.cost, available: i.ok })) : undefined,
+    };
+  }
+
+  function assetReport() {
+    const a = G().ASSETS || {};
+    return { total: a.total || 0, loaded: a.loaded || 0, failed: (a.failed || []).slice() };
+  }
+
+  // per-frame cost of the real game loop (2 fixed updates + 1 render ≈ one 60 Hz frame)
+  function perf(frames = 240) {
+    const up = [], rd = [];
+    for (let i = 0; i < frames; i++) {
+      const a = performance.now();
+      G().Game.update(STEP); G().Game.update(STEP);
+      const b = performance.now();
+      G().Main.render();
+      G().Main.canvas.getContext('2d').getImageData(0, 0, 1, 1); // flush: include rasterization
+      rd.push(performance.now() - b); up.push(b - a);
+    }
+    const stat = (xs) => { const s = xs.slice().sort((x, y) => x - y); const q = (p) => s[Math.min(s.length - 1, Math.floor(p * s.length))]; return { avg: r2(xs.reduce((x, y) => x + y, 0) / xs.length), p50: r2(q(0.5)), p95: r2(q(0.95)), max: r2(s[s.length - 1]) }; };
+    const tot = up.map((u, i) => u + rd[i]);
+    return { frames, updateMs: stat(up), renderMs: stat(rd), frameMs: stat(tot), framesOver16ms: tot.filter((x) => x > 16.7).length };
+  }
+
+  // Long randomized co-op session on every wave: catches runtime errors and runaway growth.
+  function soak(secPerWave = 40) {
+    const out = [];
+    const before = log.consoleErrors.length + log.pageErrors.length;
+    let kicks = 0, bonks = 0, quakes = 0, flips = 0;
+    const offs = [G().on('kick', () => kicks++), G().on('bonk', () => bonks++), G().on('quake', () => quakes++), G().on('bossFlip', () => flips++)];
+    for (let w = 0; w < G().WAVES.length; w++) {
+      restoreState(1000 + w);
+      const g = begin(w, 2); god(true);
+      let maxEnemies = 0, maxParticles = 0, maxPickups = 0;
+      const keys = [['KeyA', 'KeyD', 'KeyW'], ['ArrowLeft', 'ArrowRight', 'ArrowUp']];
+      const n = Math.round(secPerWave / STEP);
+      for (let i = 0; i < n; i++) {
+        if (i % 30 === 0) {
+          for (const [l, r, j] of keys) {
+            const d = Math.random();
+            key(l, d < 0.4); key(r, d > 0.6); key(j, Math.random() < 0.35);
+          }
+        }
+        if (g.state === 'card') key('Space', i % 2 === 0);
+        if (g.state === 'shop') { g.startWave(g.wave + 1); }
+        g.update(STEP);
+        maxEnemies = Math.max(maxEnemies, g.enemies.length);
+        maxParticles = Math.max(maxParticles, G().FX.particles.length);
+        maxPickups = Math.max(maxPickups, g.pickups.length);
+      }
+      releaseAll();
+      out.push({ wave: w + 1, endState: g.state, waveNow: g.wave + 1, enemiesLeft: g.enemies.length, boss: g.boss ? { hp: g.boss.hp, state: g.boss.state } : null, maxEnemies, maxParticles, maxPickups });
+    }
+    offs.forEach((f) => f());
+    god(false);
+    const errs = log.consoleErrors.length + log.pageErrors.length - before;
+    restoreState();
+    return { secondsPerWave: secPerWave, totalSimSeconds: secPerWave * G().WAVES.length, errorsDuringSoak: errs, events: { kicks, bonks, quakes, bossFlips: flips }, waves: out };
+  }
+
+  window.QA = {
+    log, seed, key, releaseAll, god, step, stepUntil, restoreState, begin, put, snapshot, perf, soak, assetReport,
+    scenarios: () => Object.keys(SCENARIOS).map((k) => ({ name: k, note: SCENARIOS[k].note })),
+    render() { G().Main.render(); },
+    ready() {
+      return new Promise((res) => {
+        const chk = () => {
+          const a = G() && G().ASSETS;
+          if (a && a.loaded + a.failed.length >= a.total) {
+            (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => res(assetReport()));
+          } else setTimeout(chk, 25);
+        };
+        chk();
+      });
+    },
+    // Reset, run a named scenario, render the exact frame and return its telemetry.
+    run(name) {
+      const sc = SCENARIOS[name];
+      if (!sc) throw new Error('unknown scenario ' + name);
+      restoreState();
+      sc.run();
+      releaseAll();
+      G().Main.render();
+      return Object.assign({ scenario: name, note: sc.note }, snapshot());
+    },
+  };
+})();

@@ -2,6 +2,13 @@
 (function () {
   const G = (window.G = window.G || {});
 
+  // localStorage throws in some sandboxed / third-party iframes (e.g. itch embeds with
+  // storage blocked), so every read and write goes through this guard.
+  G.store = {
+    get(k, d = null) { try { const v = window.localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
+    set(k, v) { try { window.localStorage.setItem(k, String(v)); } catch (e) { /* storage unavailable */ } },
+  };
+
   G.W = 480;
   G.H = 270;
   G.FLOOR_Y = 246;

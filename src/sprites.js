@@ -7,15 +7,15 @@
 
   const S = 'assets/sprites/';
   const LIST = {
-    bg: 'assets/bg.jpg', ledge: 'assets/ledge.png', floor: 'assets/floor.png', logo: 'assets/logo.png',
-    p1_idle: S + 'p1_idle.png', p1_run: S + 'p1_run.png', p1_jump: S + 'p1_jump.png', p1_dead: S + 'p1_dead.png',
-    p2_idle: S + 'p2_idle.png', p2_run: S + 'p2_run.png', p2_jump: S + 'p2_jump.png', p2_dead: S + 'p2_dead.png',
-    grub: S + 'grub.png', quill: S + 'quill.png', sting: S + 'sting.png', mole: S + 'mole.png',
-    rime: S + 'rime.png', bat: S + 'bat.png', blob: S + 'blob.png', wisp: S + 'wisp.png',
-    boss: S + 'boss.png', log: S + 'log.png', quake: S + 'quake.png', coin: S + 'coin.png', bubble: S + 'bubble.png',
-    gem_shield: S + 'gem_shield.png', gem_swift: S + 'gem_swift.png', gem_mega: S + 'gem_mega.png', gem_quake: S + 'gem_quake.png',
+    bg: 'assets/bg.webp', ledge: 'assets/ledge.webp', floor: 'assets/floor.webp', logo: 'assets/logo.webp',
+    p1_idle: S + 'p1_idle.webp', p1_run: S + 'p1_run.webp', p1_jump: S + 'p1_jump.webp', p1_dead: S + 'p1_dead.webp',
+    p2_idle: S + 'p2_idle.webp', p2_run: S + 'p2_run.webp', p2_jump: S + 'p2_jump.webp', p2_dead: S + 'p2_dead.webp',
+    grub: S + 'grub.webp', quill: S + 'quill.webp', sting: S + 'sting.webp', mole: S + 'mole.webp',
+    rime: S + 'rime.webp', bat: S + 'bat.webp', blob: S + 'blob.webp', wisp: S + 'wisp.webp',
+    boss: S + 'boss.webp', log: S + 'log.webp', quake: S + 'quake.webp', coin: S + 'coin.webp', bubble: S + 'bubble.webp',
+    gem_shield: S + 'gem_shield.webp', gem_swift: S + 'gem_swift.webp', gem_mega: S + 'gem_mega.webp', gem_quake: S + 'gem_quake.webp',
   };
-  // Animation frames: assets/sprites/anim/<key>_<frame>.png. Any missing frame set
+  // Animation frames: assets/sprites/anim/<key>_<frame>.webp. Any missing frame set
   // falls back to the single static sprite above (and its procedural motion).
   const WALK = ['walk1', 'walk2', 'walk3', 'walk4', 'dazed'];
   const ANIM = {
@@ -27,16 +27,19 @@
     wisp: ['fx1', 'fx2', 'fx3', 'fx4', 'puff'],
     boss: ['walk1', 'walk2', 'walk3', 'spit', 'leap', 'dazed'],
   };
-  for (const [k, frames] of Object.entries(ANIM)) for (const f of frames) LIST[`${k}_${f}`] = `${S}anim/${k}_${f}.png`;
+  for (const [k, frames] of Object.entries(ANIM)) for (const f of frames) LIST[`${k}_${f}`] = `${S}anim/${k}_${f}.webp`;
   const has = (k, f) => !!IMG[`${k}_${f}`];
   const fr = (k, f) => IMG[`${k}_${f}`];
   const cycle = (k, base, n, phase) => { const f = `${base}${(Math.floor(phase) % n + n) % n + 1}`; return has(k, f) ? f : null; };
 
   const IMG = (G.IMG = {});
+  // load status, so the QA harness (and a future loading screen) can wait for art
+  const ASSETS = (G.ASSETS = { total: 0, loaded: 0, failed: [] });
   for (const [k, src] of Object.entries(LIST)) {
     const im = new Image();
-    im.onload = () => { IMG[k] = im; };
-    im.onerror = () => { if (!src.includes('/anim/')) console.warn('[thunk] missing asset, using procedural art:', src); };
+    ASSETS.total++;
+    im.onload = () => { IMG[k] = im; ASSETS.loaded++; };
+    im.onerror = () => { ASSETS.failed.push(src); if (!src.includes('/anim/')) console.warn('[thunk] missing asset, using procedural art:', src); };
     im.src = src;
   }
 

@@ -51,11 +51,12 @@
         this.sx = 0.7; this.sy = 1.35;
         sfx().jump();
         game.dust(this.cx, this.y + this.h, 4);
+        G.emit('jump', { player: this });
       }
       if (!inp.jump && this.vy < 0 && !this.cut) { this.vy *= P.jumpCut; this.cut = true; }
 
       G.Phys.step(this, dt, { solidHead: true, corner: 4, onHead: (p, x) => game.headHit(this, p, x) });
-      if (this.justLanded) { this.sx = 1.35; this.sy = 0.7; game.dust(this.cx, this.y + this.h, 3); }
+      if (this.justLanded) { this.sx = 1.35; this.sy = 0.7; game.dust(this.cx, this.y + this.h, 3); G.emit('land', { player: this }); }
       this.sx += (1 - this.sx) * Math.min(1, dt * 14);
       this.sy += (1 - this.sy) * Math.min(1, dt * 14);
       this.anim += Math.abs(this.vx) * dt;
@@ -120,7 +121,7 @@
           this.cool -= dt;
           if (this.cool <= 0) {
             const tgt = game.players.find((p) => p.alive && Math.abs(G.dxWrap(p.cx, this.cx)) < 80 && p.y > this.y + 8 && p.y - this.y < 140);
-            if (tgt) { this.target = { x: tgt.cx, y: tgt.y + tgt.h / 2 }; this.setState('swoop'); sfx().swoop(); }
+            if (tgt) { this.target = { x: tgt.cx, y: tgt.y + tgt.h / 2 }; this.setState('swoop'); sfx().swoop(); G.emit('swoop', { enemy: this, target: this.target }); }
           }
           break;
         }
@@ -186,7 +187,7 @@
       }
       if (this.state === 'perch') { this.daze(); this.vy = 0; return true; }
       if (this.type === 'rime') { game.shatter(this, player); return true; }
-      if (this.type === 'quill' && !this.angry) { this.angry = true; this.vy = -140; this.flash = 0.4; sfx().angry(); game.pop(this.cx, this.y - 4, 'ANGRY!', '#ff6b5a'); return true; }
+      if (this.type === 'quill' && !this.angry) { this.angry = true; this.vy = -140; this.flash = 0.4; sfx().angry(); game.pop(this.cx, this.y - 4, 'ANGRY!', '#ff6b5a'); G.emit('angry', { enemy: this }); return true; }
       this.daze();
       return true;
     }
@@ -204,6 +205,7 @@
       if (this.type === 'bat') { this.perch = game.pickPerch(); this.setState('flyin'); }
       else { this.setState('walk'); this.vy = -140; }
       sfx().wake();
+      G.emit('wake', { enemy: this });
     }
   }
 
@@ -232,7 +234,7 @@
       switch (this.state) {
         case 'enter':
           G.Phys.step(this, dt);
-          if (this.onGround) { this.landFx(game); sfx().roar(); this.setState('walk'); this.actT = 2.5; }
+          if (this.onGround) { this.landFx(game); sfx().roar(); this.setState('walk'); this.actT = 2.5; G.emit('bossEnter', { boss: this }); }
           break;
         case 'walk': {
           this.vx = this.dir * sp * (this.charging ? 2.6 : 1);
@@ -269,21 +271,21 @@
         case 'dazed':
           this.vx = 0; G.Phys.step(this, dt);
           this.dazeT -= dt;
-          if (this.dazeT <= 0) { this.setState('walk'); this.crack = 0; this.actT = 0.8; this.flash = 0.4; sfx().roar(); }
+          if (this.dazeT <= 0) { this.setState('walk'); this.crack = 0; this.actT = 0.8; this.flash = 0.4; sfx().roar(); G.emit('bossRecover', { boss: this }); }
           break;
         case 'dying':
           if (Math.random() < dt * 20) game.burst(this.x + Math.random() * this.w, this.y + Math.random() * this.h, 6, ['#ffd166', '#ff6b5a', '#c77dff']);
-          if (this.t > 2.6) { this.dead = true; game.burst(this.cx, this.y + this.h / 2, 60, ['#ffd166', '#ff6b5a', '#c77dff', '#fff']); }
+          if (this.t > 2.6) { this.dead = true; game.burst(this.cx, this.y + this.h / 2, 60, ['#ffd166', '#ff6b5a', '#c77dff', '#fff']); G.emit('bossExplode', { boss: this }); }
           break;
       }
     }
-    landFx(game) { game.shake = Math.max(game.shake, 0.35); sfx().stomp(); game.dust(this.cx, this.y + this.h, 14); }
+    landFx(game) { game.shake = Math.max(game.shake, 0.35); sfx().stomp(); game.dust(this.cx, this.y + this.h, 14); G.emit('bossLand', { boss: this }); }
     act(game) {
       this.charging = false;
       const onFloor = this.plat && this.plat.isFloor;
       const minions = game.enemies.filter((e) => !e.dead && e.state !== 'kicked').length;
       const r = Math.random();
-      if (minions < 2 + this.phase && r < 0.45) { this.setState('spit'); this.spat = false; this.mouth = 0.9; return; }
+      if (minions < 2 + this.phase && r < 0.45) { this.setState('spit'); this.spat = false; this.mouth = 0.9; G.emit('bossSpitStart', { boss: this }); return; }
       // leap between center ledge and floor
       const target = onFloor ? G.level.center : G.level.floor;
       const x1 = onFloor ? target.x + 20 + Math.random() * (target.w - 40 - this.w) : 40 + Math.random() * (W - 80 - this.w);
@@ -291,15 +293,18 @@
       this.onGround = false;
       this.setState('leap');
       sfx().roar();
+      G.emit('bossLeap', { boss: this, leap: this.leap });
     }
     crackHit(n, game) {
       if (this.state !== 'walk' && this.state !== 'spit') return;
       this.crack += n; this.crackT = 3.5; this.wobble = 0.3; this.flash = 0.15;
       sfx().bossHit();
       game.shake = Math.max(game.shake, 0.15);
+      G.emit('bossCrack', { boss: this, crack: this.crack, need: game.diff.crack });
       if (this.crack >= game.diff.crack) {
         this.setState('dazed'); this.dazeT = 3.6 * game.diff.daze; this.vy = -200; this.onGround = false;
         game.pop(this.cx, this.y - 6, 'FLIPPED!', '#ffd166');
+        G.emit('bossFlip', { boss: this });
       }
     }
     hurt(game, player) {
@@ -308,7 +313,8 @@
       sfx().bossHit(); sfx().roar();
       game.shake = 0.6; game.hitstop = 0.18;
       game.burst(this.cx, this.y + 10, 30, ['#ffd166', '#c77dff', '#fff']);
-      if (this.hp <= 0) { this.setState('dying'); sfx().bossDie(); return; }
+      G.emit('bossHurt', { boss: this, player, hp: this.hp });
+      if (this.hp <= 0) { this.setState('dying'); sfx().bossDie(); G.emit('bossDie', { boss: this }); return; }
       this.invuln = 1.5; this.crack = 0;
       const c = G.level.center;
       this.leap = { x0: this.x, y0: this.y, x1: c.x + c.w / 2 - this.w / 2, y1: c.y - this.h, arc: 90, dur: 1.0, plat: c, stomp: true };

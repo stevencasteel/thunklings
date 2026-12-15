@@ -3,3 +3,4 @@
 node_modules/
 art-source/
 promo/*.zip
+qa-out/

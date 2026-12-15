@@ -57,19 +57,41 @@ itch shows them at native size), the itch cover (`itch-cover.jpg`, 630×500 @2x)
 
 ```
 index.html        canvas + script tags (plain scripts, works from file://)
-src/config.js     all tunables: physics, enemies, waves, difficulty
+src/qa.js         ?qa=1 test bridge (inert otherwise): seeded RNG, scenarios, telemetry
+src/config.js     all tunables: physics, enemies, waves, difficulty (+ guarded storage)
+src/events.js     tiny event bus: logic emits ('kick', 'bossFlip', ...), presentation listens
 src/audio.js      WebAudio synth SFX + generative music
 src/input.js      keyboard + gamepad
 src/level.js      arena geometry, bump waves, ice, wrap-aware physics
 src/entities.js   Player, Enemy (all types), Boss, Pickup, Wisp
 src/art.js        procedural drawing (fallback art)
 src/sprites.js    loads assets/, draws painted sprites, tier/flash tints
-assets/           processed game art (+ PROMPTS.md provenance)
-tools/            chroma-key / sheet-split / seamless-strip scripts (Pillow + numpy + scipy)
-src/game.js       state machine, wave flow, combat rules, HUD, shop, menus
-src/main.js       fixed-timestep loop, pixel-perfect scaling
+src/fx.js         particles, dust, puffs, ambient motes, flash, vignette, camera shake
+src/ui.js         HUD, banners, floating score text, cards, shop, title, help, end screens
+src/render.js     world-layer draw order
+src/game.js       state machine, wave flow, combat rules, shop logic
+src/main.js       fixed-timestep loop, pixel-perfect scaling, auto-pause
+assets/           processed game art as WebP (+ PROMPTS.md provenance)
+tools/            chroma-key / sheet-split / seamless-strip / webp scripts (Pillow + numpy + scipy)
+tools/qa/         verification gate + deterministic screenshot/telemetry harness
 DESIGN.md         research notes, design decisions, wave table
 ```
 
 Game logic runs in a 480×270 logical space. The world and UI are drawn straight at
 display resolution, scaled up by whole-number steps, so painted sprites stay sharp.
+
+## QA harness
+
+`index.html?qa=1` turns on a deterministic test bridge (`window.QA`): seeded RNG, no realtime
+loop, `QA.step(seconds)` fixed-timestep stepping, named scenarios that jump to exact frames
+(title, threat card, co-op chain kick, Quake impact, shop, boss leap / belly hit / death, victory,
+game over), telemetry snapshots, a perf probe and a randomized all-wave soak.
+
+```bash
+cd tools/qa && npm install && cd ../..
+node tools/qa/check.js            # syntax + ESLint + headless capture/soak, must be 0 errors
+node tools/qa/capture.js qa-out   # just the screenshots (qa-out/NN_*.png) + qa-out/telemetry.json
+```
+
+Needs Playwright with Chromium (`npm i -g playwright && npx playwright install chromium`
+locally). `tools/qa/RUBRIC.md` is the 100-point rubric the blind critic scores against.
