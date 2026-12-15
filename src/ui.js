@@ -749,6 +749,7 @@
         const mm = f.tag && /^x(\d+)$/i.exec(f.tag);
         f.mult = mm ? +mm[1] : 1;
         f.big = !!f.tag && !mm;
+        if (f.mult > 1) f.y -= 7; // chain-link scores clear the impact star they sit on
         f.life = f.big ? 1.7 : 1.15;
       } else { f.kind = 'word'; f.life = 1.3; f.big = /1UP|KING|PERFECT|FLAWLESS/.test(f.str); }
       this.floaters.push(f);
@@ -811,7 +812,10 @@
       if (g.state === 'shop') this.drawShop(c);
       if (g.paused) this.drawPause(c);
       if (g.state === 'gameover') this.drawGameOver(c);
-      if (g.state === 'victory') this.drawVictory(c);
+      if (g.state === 'victory') {
+        this.drawVictory(c);
+        if (G.FX.drawCelebration) G.FX.drawCelebration(c); // confetti falls in front of the results panel
+      }
     },
     dim(c, a) { if (a <= 0) return; c.fillStyle = `rgba(8,4,16,${a})`; c.fillRect(0, 0, W, H); },
     // dim + vignette in one cached full-resolution layer, blitted 1:1 (a live radial gradient
@@ -925,8 +929,10 @@
     },
     waveLabel() {
       const g = G.Game, d = g.def || {};
-      const slain = d.boss && (trk.slain || g.bossSlain && !g.boss || g.state === 'victory' || (g.boss && g.boss.state === 'dying'));
+      const dying = d.boss && g.boss && g.boss.state === 'dying';
+      const slain = d.boss && !dying && (trk.slain || g.bossSlain && !g.boss || g.state === 'victory');
       if (g.state === 'shop') return ['GLIMMER SHOP', ST.gold];
+      if (dying) return ['KNOCKOUT!', ST.gold];
       if (d.boss) return slain ? ['REALM CLEARED', ST.green] : ['HOLLOW KING', ST.red];
       if (d.bonus) return ['BONUS ROUND', ST.gold];
       return [`WAVE ${g.wave + 1}/${G.WAVES.length}`, ST.white];

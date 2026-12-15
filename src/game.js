@@ -222,7 +222,7 @@
       this.shake = Math.max(this.shake, Math.min(F.kickShakeMax, F.kickShake + F.kickShakeStep * link));
       this.award(player, e.def.score * mult, e.cx, e.y - 4, mult > 1 ? `x${mult}` : null);
       sfx().kick(player.combo);
-      emit('kick', { player, enemy: e, dir: d, combo: player.combo, mult });
+      emit('kick', { player, enemy: e, dir: d, combo: player.combo, mult, chained: !!chained });
       this.burst(e.cx, e.y + e.h / 2, 8, ['#fff', '#ffd166']);
       this.pickups.push(new G.Pickup('coin', e.cx, e.y, -d * 40, -220));
       if (player.combo >= 3 || Math.random() < 0.08) {
