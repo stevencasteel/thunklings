@@ -1,89 +1,1198 @@
-// World-space visual effects: particles, dust, smoke puffs, ambient motes, screen flash and
-// vignette. Game logic calls the spawn helpers (burst/dust/debris/puff) and emits events
-// (see G.emit calls in game.js / entities.js); this module may also subscribe to those events.
+// World-space visual effects: particles (glow dots, streak sparks, 4-point stars, chunky shards,
+// soft dust, confetti), shockwave rings, impact flashes (spiky stars, halos, light rays, pillars,
+// crescents), motion trails on kicked critters, ambient motes, the screen flash + vignette and the
+// camera (directional, decaying shake plus a sprung kick-back).
+// Game logic calls the spawn helpers (burst/dust/debris/puff) and emits events (see G.emit calls in
+// game.js / entities.js); most effects here are driven by subscribing to those events.
+// Every glow is a cached sprite blitted with 'lighter' (no per-particle gradients, no ctx.filter),
+// and every list is capped. FX uses its own RNG so it never disturbs the gameplay random stream.
 (function () {
   const G = window.G;
   const W = G.W, H = G.H;
+  const TAU = Math.PI * 2;
+  const CAP = 720, RING_CAP = 72, FLASH_CAP = 72, WAVE_CAP = 12;
+
+  // ------------------------------------------------------------ private RNG (reseeded on QA reset)
+  let rs = 0x5eed1;
+  const rnd = () => {
+    rs = (rs + 0x6d2b79f5) | 0;
+    let t = Math.imul(rs ^ (rs >>> 15), 1 | rs);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const rr = (a, b) => a + (b - a) * rnd();
+  const pick = (a) => a[(rnd() * a.length) | 0];
+  const ease = (k) => 1 - (1 - k) * (1 - k) * (1 - k);
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+  // ------------------------------------------------------------ palettes
+  const HOT = ['#ffffff', '#fff3b0', '#ffd166'];
+  const WARM = ['#fff3b0', '#ffd166', '#ffb347', '#ff8a3d'];
+  const CRYSTAL = ['#5ef0d4', '#2fbfae', '#b98cff', '#8a5ae0', '#d9fff7'];
+  const STONE = ['#a8927c', '#86705f', '#655349', '#8fbf4a'];
+  const ICE = ['#e6fbff', '#bff0ff', '#8fe3ff', '#6fc6f0'];
+  const CONFETTI = ['#ffd166', '#ff7ab8', '#5ef0d4', '#c77dff', '#ffffff', '#ffb347', '#7dffb0', '#8fb8ff'];
+  const DUST = '#c4b2d2';
+
+  // ------------------------------------------------------------ colour helpers
+  const rgbCache = Object.create(null);
+  function rgb(col) {
+    let v = rgbCache[col];
+    if (v) return v;
+    let h = typeof col === 'string' && col[0] === '#' ? col.slice(1) : 'ffffff';
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    const n = parseInt(h.slice(0, 6), 16) || 0;
+    return (rgbCache[col] = [(n >> 16) & 255, (n >> 8) & 255, n & 255]);
+  }
+  const rgba = (c, a) => { const v = rgb(c); return `rgba(${v[0]},${v[1]},${v[2]},${a})`; };
+  const mix = (c, d, k) => {
+    const a = rgb(c), b = rgb(d);
+    const h = (i) => Math.round(a[i] + (b[i] - a[i]) * k).toString(16).padStart(2, '0');
+    return '#' + h(0) + h(1) + h(2);
+  };
+
+  // ------------------------------------------------------------ cached sprites
+  const SPR = new Map();
+  function cached(key, w, h, draw) {
+    let cv = SPR.get(key);
+    if (!cv) {
+      cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      draw(cv.getContext('2d'), w, h);
+      SPR.set(key, cv);
+    }
+    return cv;
+  }
+  // additive glow dot: white-hot core fading through the colour (visible core ~ 40% of radius)
+  const glowSpr = (col) => cached('g' + col, 64, 64, (g, s) => {
+    const r = s / 2, gr = g.createRadialGradient(r, r, 0, r, r, r);
+    gr.addColorStop(0, rgba(mix(col, '#ffffff', 0.85), 1));
+    gr.addColorStop(0.14, rgba(mix(col, '#ffffff', 0.35), 0.95));
+    gr.addColorStop(0.34, rgba(col, 0.5));
+    gr.addColorStop(0.62, rgba(col, 0.14));
+    gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  });
+  // big soft halo (screen flash, flash cores)
+  const haloSpr = (col) => cached('h' + col, 128, 128, (g, s) => {
+    const r = s / 2, gr = g.createRadialGradient(r, r, 0, r, r, r);
+    gr.addColorStop(0, rgba(mix(col, '#ffffff', 0.6), 1));
+    gr.addColorStop(0.25, rgba(col, 0.55));
+    gr.addColorStop(0.6, rgba(col, 0.16));
+    gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  });
+  // soft dust / smoke puff (normal blend)
+  const softSpr = (col) => cached('s' + col, 48, 48, (g, s) => {
+    const r = s / 2, gr = g.createRadialGradient(r, r * 0.9, 0, r, r, r);
+    gr.addColorStop(0, rgba(mix(col, '#ffffff', 0.25), 0.95));
+    gr.addColorStop(0.45, rgba(col, 0.6));
+    gr.addColorStop(0.8, rgba(col, 0.18));
+    gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  });
+  // 4-point sparkle
+  const starSpr = (col) => cached('t' + col, 64, 64, (g, s) => {
+    const r = s / 2;
+    let gr = g.createRadialGradient(r, r, 0, r, r, r * 0.6);
+    gr.addColorStop(0, rgba(col, 0.55)); gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+    const R = r * 0.98, k = R * 0.16;
+    g.beginPath();
+    g.moveTo(r, r - R); g.quadraticCurveTo(r + k, r - k, r + R, r); g.quadraticCurveTo(r + k, r + k, r, r + R);
+    g.quadraticCurveTo(r - k, r + k, r - R, r); g.quadraticCurveTo(r - k, r - k, r, r - R); g.closePath();
+    gr = g.createRadialGradient(r, r, 0, r, r, R);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.3, mix(col, '#ffffff', 0.6)); gr.addColorStop(1, rgba(col, 0.6));
+    g.fillStyle = gr; g.fill();
+  });
+  // spiky impact star: outer colour spikes, inner white spikes, hot core
+  const burstSpr = (col) => cached('b' + col, 160, 160, (g, s) => {
+    const r = s / 2;
+    let q = 91;
+    const R = () => { q = (q * 1103515245 + 12345) & 0x7fffffff; return q / 0x7fffffff; };
+    const n = 9, rot = -Math.PI / 2;
+    const spikes = (scale, fill) => {
+      g.beginPath();
+      for (let i = 0; i < n * 2; i++) {
+        const a = rot + (i / (n * 2)) * TAU + (i % 2 ? 0 : (R() - 0.5) * 0.18);
+        const rad = (i % 2 ? r * 0.3 : r * (0.72 + R() * 0.26)) * scale;
+        const x = r + Math.cos(a) * rad, y = r + Math.sin(a) * rad;
+        if (i) g.lineTo(x, y); else g.moveTo(x, y);
+      }
+      g.closePath(); g.fillStyle = fill; g.fill();
+    };
+    let gr = g.createRadialGradient(r, r, 0, r, r, r);
+    gr.addColorStop(0, rgba(col, 0.3)); gr.addColorStop(0.5, rgba(col, 0.08)); gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+    spikes(1, rgba(col, 1));
+    spikes(0.56, rgba(mix(col, '#ffffff', 0.75), 1));
+    gr = g.createRadialGradient(r, r, 0, r, r, r * 0.24);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.6, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  });
+  // vertical light beam (horizontal falloff), stretched to any height
+  const beamSpr = (col) => cached('m' + col, 64, 4, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, w, 0);
+    gr.addColorStop(0, rgba(col, 0)); gr.addColorStop(0.35, rgba(col, 0.55));
+    gr.addColorStop(0.5, rgba(mix(col, '#ffffff', 0.7), 1));
+    gr.addColorStop(0.65, rgba(col, 0.55)); gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  });
+
+  // debris silhouettes (angle, radius) pairs, picked at random per shard
+  const SHAPES = [
+    [[0, 1], [2.3, 0.8], [4.1, 0.9]],
+    [[0.3, 1], [1.9, 0.6], [3.3, 1], [4.8, 0.55]],
+    [[0, 1], [1.4, 0.45], [3.1, 0.9], [4.6, 0.5]],
+    [[0.6, 1], [2.6, 1], [4.4, 0.7]],
+    [[0, 0.8], [1.6, 1], [3.0, 0.7], [4.4, 1]],
+  ];
+
+  // particle kinds
+  const DOT = 0, SPARK = 1, STAR = 2, SHARD = 3, DUSTK = 4, CONF = 5;
+
+  // ------------------------------------------------------------ camera state
+  const cam = { x: 0, y: 0, vx: 0, vy: 0, dx: 0.7, dy: 0.7 };
+  const OFF = [0, 0];
 
   const FX = (G.FX = {
     particles: [],
     puffs: [],
     motes: [],
+    rings: [],
+    flashes: [],
+    waves: [],
+    flashCol: '#fff0c8', flashX: W / 2, flashY: H / 2,
+    celebT: 0, celebAcc: 0, dieAcc: 0,
+    _ovf: 0, _ko: new WeakSet(),
 
     init() {
-      this.motes = Array.from({ length: 40 }, () => ({ x: Math.random() * W, y: Math.random() * H, s: Math.random() * 0.6 + 0.2, ph: Math.random() * 6 }));
+      this.motes = Array.from({ length: 46 }, () => ({
+        x: rnd() * W, y: rnd() * H, s: rr(0.25, 1), ph: rnd() * TAU, r: rr(0.8, 2), c: rnd() < 0.5 ? 0 : rnd() < 0.7 ? 1 : 2,
+      }));
     },
-    clear() { this.particles = []; this.puffs = []; },
+    clear() {
+      this.particles = []; this.puffs = []; this.rings = []; this.flashes = []; this.waves = [];
+      this.celebT = 0; this.celebAcc = 0; this.dieAcc = 0;
+      cam.x = cam.y = cam.vx = cam.vy = 0;
+    },
+    stats() {
+      const g = G.Game;
+      const kicked = g && g.enemies ? g.enemies.filter((e) => e.state === 'kicked' && !e.dead).length : 0;
+      return {
+        particles: this.particles.length, rings: this.rings.length, flashes: this.flashes.length,
+        trails: kicked, trailGhosts: kicked * GHOST_T.length, dustWaves: this.waves.length,
+        confettiRain: this.celebT > 0 ? +this.celebT.toFixed(1) : 0,
+      };
+    },
 
-    // ------------------------------------------------------------ spawners
+    // ------------------------------------------------------------ public spawners (called by logic)
+    // generic burst: glow dots + streak sparks + a sparkle or two
     burst(x, y, n, cols) {
-      for (let i = 0; i < n; i++) {
-        const a = Math.random() * Math.PI * 2, s = 40 + Math.random() * 120;
-        this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: 0.4 + Math.random() * 0.4, max: 0.8, col: cols[i % cols.length], s: 1 + Math.random() * 1.5, g: 380 });
+      cols = cols && cols.length ? cols : HOT;
+      const ns = Math.ceil(n * 0.55), nd = n - ns;
+      sparks(x, y, ns, cols, 70, 190, 0, Math.PI, { pre: 4, size: 1.1 });
+      dots(x, y, nd, cols, 40, 140, 1.2, 2.4, { g: 160 });
+      if (n >= 6) stars(x, y, Math.max(1, n >> 3), cols, 20, 70, 2.2, 3.6);
+    },
+    // soft dust puffs at the feet, spreading sideways
+    dust(x, y, n, col = DUST) {
+      const m = Math.max(1, Math.ceil(n * 0.7));
+      for (let i = 0; i < m; i++) {
+        const d = i % 2 ? 1 : -1;
+        const p = part(DUSTK, x + rr(-4, 4), y - rr(0.5, 2.5), d * rr(12, 46), -rr(4, 22), rr(0.35, 0.6), rr(2.2, 3.6), col);
+        p.dr = 4; p.g = -8; p.a = 0.55; p.grow = 1.1;
+      }
+      if (n >= 3) dots(x, y - 1, Math.min(4, n >> 1), [mix(col, '#ffffff', 0.4)], 20, 60, 0.7, 1.1, { g: 120, life: 0.35, a: 0.5 });
+    },
+    // chunky chips knocked off the underside of a ledge by a head bump
+    debris(x, y, n = 4, col) {
+      shards(x, y + 1, n, col ? [col, mix(col, '#000000', 0.25)] : STONE, 20, 70, 1.3, 2.3, { up: false, g: 520, life: 0.55 });
+    },
+    // wisp smoke puff (painted sprite, drawn by Art.puff)
+    puff(x, y) { this.puffs.push({ x, y, t: 0 }); if (this.puffs.length > 24) this.puffs.shift(); },
+
+    // ------------------------------------------------------------ update (world time, frozen in hit-stop)
+    update(dt) {
+      const ps = this.particles;
+      const plats = G.level ? G.level.plats : null;
+      let j = 0;
+      for (let i = 0; i < ps.length; i++) {
+        const p = ps[i];
+        p.life -= dt;
+        if (p.life <= 0) continue;
+        const py = p.y;
+        p.vy += p.g * dt;
+        if (p.dr) { const f = Math.max(0, 1 - p.dr * dt); p.vx *= f; p.vy *= f; }
+        if (p.k === CONF) {
+          p.ph += p.vr * dt;
+          p.vy = Math.min(p.vy, p.vt);
+          p.x += (p.vx + Math.sin(p.ph * 0.5) * 18) * dt;
+        } else p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vr * dt;
+        if (p.bn && p.vy > 0 && plats) {
+          for (let k = 0; k < plats.length; k++) {
+            const pl = plats[k];
+            if (pl.hidden || p.x < pl.x || p.x > pl.x + pl.w) continue;
+            if (py <= pl.y && p.y >= pl.y) {
+              p.y = pl.y - 0.5;
+              p.vy = p.vy > 60 ? -p.vy * 0.32 : 0; p.vx *= 0.55; p.vr *= 0.5;
+              break;
+            }
+          }
+        }
+        if (p.k === CONF && p.y > H + 8) continue;
+        ps[j++] = p;
+      }
+      ps.length = j;
+
+      for (const f of this.puffs) f.t += dt;
+      if (this.puffs.length && this.puffs[0].t >= 0.6) this.puffs = this.puffs.filter((f) => f.t < 0.6);
+      compact(this.rings, dt);
+      compact(this.flashes, dt);
+
+      // travelling dust waves (boss stomps): spawn puffs at the moving front
+      const wv = this.waves;
+      j = 0;
+      for (let i = 0; i < wv.length; i++) {
+        const w = wv[i];
+        w.d += w.v * dt;
+        while (w.e < w.d && w.e < w.max) {
+          const x = w.x + w.dir * w.e;
+          if (x > -6 && x < W + 6) {
+            const k = 1 - w.e / w.max;
+            const p = part(DUSTK, x, w.y - rr(1, 3), w.dir * rr(20, 60), -rr(14, 40) * (0.5 + k), rr(0.4, 0.7), rr(2.6, 4.2) * (0.6 + 0.6 * k), w.col);
+            p.dr = 3; p.g = -6; p.a = 0.6; p.grow = 1.2;
+            if (rnd() < 0.35) shards(x, w.y - 1, 1, STONE, 30, 90, 1, 1.8, { up: true, g: 600, life: 0.5 });
+          }
+          w.e += w.step;
+        }
+        if (w.e < w.max) wv[j++] = w;
+      }
+      wv.length = j;
+
+      this.emitters(dt);
+    },
+
+    // sustained emitters: victory confetti rain, death-throes glow and smoke
+    emitters(dt) {
+      const g = G.Game;
+      if (this.celebT > 0) {
+        this.celebT -= dt;
+        this.celebAcc += dt * 34;
+        while (this.celebAcc >= 1) { this.celebAcc--; confetti(rr(-10, W + 10), rr(-24, -6), rr(-20, 20), rr(20, 60)); }
+        if (rnd() < dt * 10) {
+          const p = part(STAR, rr(10, W - 10), -6, rr(-8, 8), rr(22, 46), rr(4, 6), rr(2.2, 3.6), pick(['#fff3b0', '#ffd166', '#5ef0d4', '#ff9ad8']));
+          p.vr = rr(-2, 2); p.tw = 1;
+        }
+      }
+      const b = g && g.boss;
+      if (b && b.state === 'dying') {
+        // the throes keep the screen lit and the camera rattling between ruptures
+        g.flashT = Math.max(g.flashT, 0.035);
+        g.shake = Math.max(g.shake, 0.22);
+        if (this.flashCol === '#fff0c8') this.flashCol = '#ffb070';
+        this.dieAcc += dt * 26;
+        while (this.dieAcc >= 1) {
+          this.dieAcc--;
+          const x = b.x + rr(0.1, 0.9) * b.w, y = b.y + rr(0.15, 0.9) * b.h;
+          if (rnd() < 0.5) {
+            const p = part(DOT, x, y, rr(-20, 20), -rr(30, 90), rr(0.5, 0.9), rr(1.2, 2.2), pick(['#ffb347', '#ff6b5a', '#ffd166']));
+            p.g = -40; p.dr = 1;
+          } else {
+            const p = part(DUSTK, x, y, rr(-14, 14), -rr(12, 34), rr(0.6, 1), rr(3, 5), pick(['#3a2740', '#4a3048', '#5a3a4a']));
+            p.g = -20; p.dr = 1.5; p.a = 0.5; p.grow = 1.3;
+          }
+        }
       }
     },
-    dust(x, y, n, col = '#b9a6c9') {
-      for (let i = 0; i < n; i++) this.particles.push({ x: x + (Math.random() - 0.5) * 8, y: y - 1, vx: (Math.random() - 0.5) * 60, vy: -Math.random() * 30, life: 0.35, max: 0.35, col, s: 1.5, g: 60 });
-    },
-    // chips knocked off the underside of a ledge by a head bump
-    debris(x, y, n = 4, col = '#8a6a5a') {
-      for (let i = 0; i < n; i++) this.particles.push({ x: x + (Math.random() - 0.5) * 8, y, vx: (Math.random() - 0.5) * 30, vy: 20 + Math.random() * 30, life: 0.4, max: 0.4, col, s: 1.5, g: 300 });
-    },
-    puff(x, y) { this.puffs.push({ x, y, t: 0 }); },
 
-    // ------------------------------------------------------------ update
-    // world effects freeze during hit-stop; ambient motes always drift
-    update(dt) {
-      for (const q of this.particles) { q.life -= dt; q.vy += q.g * dt; q.x += q.vx * dt; q.y += q.vy * dt; }
-      this.particles = this.particles.filter((q) => q.life > 0);
-      for (const f of this.puffs) f.t += dt;
-      this.puffs = this.puffs.filter((f) => f.t < 0.6);
-    },
+    // ------------------------------------------------------------ ambient (real time, never frozen)
     ambient(dt, t) {
-      for (const mo of this.motes) { mo.y -= mo.s * 8 * dt; mo.x += Math.sin(t + mo.ph) * 3 * dt; if (mo.y < 0) { mo.y = H; mo.x = Math.random() * W; } }
+      for (const mo of this.motes) {
+        mo.y -= mo.s * 7 * dt;
+        mo.x += Math.sin(t * 0.7 + mo.ph) * 4 * dt;
+        if (mo.y < -4) { mo.y = H + 4; mo.x = rnd() * W; }
+      }
+      // camera kick-back: a stiff, slightly underdamped spring back to centre
+      const K = 900, D = 26;
+      cam.vx += (-K * cam.x - D * cam.vx) * dt; cam.vy += (-K * cam.y - D * cam.vy) * dt;
+      cam.x = clamp(cam.x + cam.vx * dt, -7, 7); cam.y = clamp(cam.y + cam.vy * dt, -7, 7);
+      if (Math.abs(cam.x) < 0.03 && Math.abs(cam.vx) < 1) cam.x = cam.vx = 0;
+      if (Math.abs(cam.y) < 0.03 && Math.abs(cam.vy) < 1) cam.y = cam.vy = 0;
     },
 
     // ------------------------------------------------------------ drawing (world layer, logical coords)
     drawAmbient(c, t) {
+      const sq = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low';
+      const g = G.Game;
+      const boss = g && g.def && g.def.boss && g.state !== 'title' && g.state !== 'help';
+      const cols = boss ? MOTE_BOSS : MOTE_COLS;
+      c.globalCompositeOperation = 'lighter';
       for (const mo of this.motes) {
-        c.globalAlpha = 0.3 + 0.3 * Math.sin(t * 2 + mo.ph);
-        c.fillStyle = mo.ph > 3 ? '#5ef0d4' : '#f08ad8';
-        c.fillRect(mo.x | 0, mo.y | 0, 1, 1);
+        const tw = 0.5 + 0.5 * Math.sin(t * 1.8 + mo.ph * 3);
+        c.globalAlpha = 0.18 + 0.4 * tw;
+        const r = mo.r * (1.6 + 0.5 * tw);
+        c.drawImage(glowSpr(cols[mo.c]), mo.x - r, mo.y - r, r * 2, r * 2);
       }
-      c.globalAlpha = 1;
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.imageSmoothingQuality = sq;
     },
-    drawPuffs(c) { if (G.Art.puff) for (const f of this.puffs) G.Art.puff(c, f); },
+
+    // under the actors: ground shockwaves and warning glows
+    drawUnder(c, game) {
+      const sq = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low';
+      const t = game.t;
+      c.globalCompositeOperation = 'lighter';
+      for (const e of game.enemies) {
+        // a flipped critter about to wake pulses red; the frenzied last critter smoulders
+        if (e.state === 'dazed' && e.dazeT < 1.5) {
+          const k = 1 - e.dazeT / 1.5, pu = 0.5 + 0.5 * Math.sin(t * 18);
+          c.globalAlpha = (0.25 + 0.45 * k) * (0.6 + 0.4 * pu);
+          const r = 11 + 4 * k;
+          c.drawImage(glowSpr('#ff3a3a'), e.cx - r, e.y + e.h / 2 - r, r * 2, r * 2);
+        } else if (e.frenzy && e.state !== 'kicked') {
+          c.globalAlpha = 0.35 + 0.15 * Math.sin(t * 22 + e.x);
+          const r = 13;
+          c.drawImage(glowSpr('#ff5a2a'), e.cx - r, e.y + e.h / 2 - r, r * 2, r * 2);
+        }
+      }
+      const b = game.boss;
+      if (b && b.state === 'dying') {
+        c.globalAlpha = 0.45 + 0.2 * Math.sin(t * 30);
+        c.drawImage(haloSpr('#ff8a3d'), b.cx - 60, b.y + b.h / 2 - 50, 120, 100);
+      }
+      drawRings(c, this.rings, 0);
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.imageSmoothingQuality = sq;
+    },
+
+    // wisp smoke puffs + speed trails, drawn right before the kicked critters themselves.
+    // A kicked critter flies ballistically, so its recent path is reconstructed from its velocity:
+    // the trail is already there in the frozen hit-stop frame of the kick that launched it.
+    drawPuffs(c) {
+      const A = G.Art, g = G.Game;
+      if (A.puff) for (const f of this.puffs) A.puff(c, f);
+      if (this.flashes.length || this.rings.length) {
+        // kick impacts sit above everything except the critters flying out of them
+        const sq = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low';
+        c.globalCompositeOperation = 'lighter';
+        drawFlashes(c, this.flashes, 1);
+        drawRings(c, this.rings, 1);
+        c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.imageSmoothingQuality = sq;
+      }
+      if (!A.enemy || !g || !g.enemies) return;
+      const t = g.t, grav = G.GRAV || 1050;
+      const at = (e, T, out) => {
+        out[0] = e.x - e.vx * T; out[1] = e.y - e.vy * T + 0.5 * grav * T * T; out[2] = e.rot - 14 * Math.sign(e.vx || 1) * T;
+        return out;
+      };
+      for (const e of g.enemies) {
+        if (e.state !== 'kicked' || e.dead) continue;
+        const ex = e.x, ey = e.y, er = e.rot, hw = e.w / 2, hh = e.h / 2;
+        // additive smear along the arc, widest at the critter
+        c.globalCompositeOperation = 'lighter';
+        c.lineCap = 'round';
+        let px = ex + hw, py = ey + hh;
+        for (let i = 1; i <= 6; i++) {
+          const q = at(e, i * 0.03, SAMPLE), k = 1 - (i - 1) / 6;
+          const qx = q[0] + hw, qy = q[1] + hh;
+          c.globalAlpha = 0.2 * k;
+          c.strokeStyle = i < 3 ? '#ffe9b0' : '#ffb347';
+          c.lineWidth = Math.max(1, e.h * 0.75 * k);
+          c.beginPath(); c.moveTo(px, py); c.lineTo(qx, qy); c.stroke();
+          px = qx; py = qy;
+        }
+        c.globalCompositeOperation = 'source-over';
+        // ghost copies of the critter at earlier points of its flight
+        for (let gi = GHOST_T.length - 1; gi >= 0; gi--) {
+          const q = at(e, GHOST_T[gi], SAMPLE);
+          e.x = q[0]; e.y = q[1]; e.rot = q[2];
+          c.globalAlpha = GHOST_A[gi];
+          A.enemy(c, e, t);
+        }
+        e.x = ex; e.y = ey; e.rot = er;
+      }
+      c.globalAlpha = 1; c.lineCap = 'butt';
+    },
+
+    // Particles are drawn in colour batches where possible (one path per colour for debris,
+    // confetti and sparks): per-call overhead, not pixels, dominates hundreds of tiny shapes.
     drawParticles(c) {
-      for (const q of this.particles) {
-        c.globalAlpha = Math.max(0, q.life / q.max);
-        c.fillStyle = q.col; c.fillRect(q.x | 0, q.y | 0, q.s, q.s);
+      const ps = this.particles;
+      if (!ps.length) return;
+      const sq = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low';
+      const t = G.Game ? G.Game.t : 0;
+      // pass 1: solid stuff (dust individually, debris and confetti batched by colour)
+      for (let i = 0; i < ps.length; i++) {
+        const p = ps[i];
+        const k = p.life / p.max;
+        if (p.k === DUSTK) {
+          const r = p.s * (1 + (1 - k) * p.grow);
+          c.globalAlpha = p.a * Math.min(1, k * 1.6);
+          c.drawImage(p.im, p.x - r, p.y - r, r * 2, r * 2);
+        } else if (p.k === SHARD) { bucket(B1, p.col, p); if (p.s >= 1.8) bucket(B2, p.hl, p); }
+        else if (p.k === CONF) bucket(B1, Math.cos(p.ph) > 0 ? p.col : p.hl, p);
       }
       c.globalAlpha = 1;
+      for (const [col, arr] of B1) {
+        if (!arr.length) continue;
+        c.fillStyle = col; c.beginPath();
+        for (const p of arr) { if (p.k === SHARD) polyPath(c, p, 1); else confPath(c, p); }
+        c.fill(); arr.length = 0;
+      }
+      for (const [col, arr] of B2) {
+        if (!arr.length) continue;
+        c.fillStyle = col; c.globalAlpha = 0.85; c.beginPath();
+        for (const p of arr) facetPath(c, p);
+        c.fill(); arr.length = 0;
+      }
+      // pass 2: light (glow dots, sparkles, crystal glints individually; sparks batched)
+      c.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < ps.length; i++) {
+        const p = ps[i];
+        const k = p.life / p.max;
+        if (p.k === DOT) {
+          const r = p.s * 2.4 * (0.35 + 0.65 * k);
+          c.globalAlpha = p.a * Math.min(1, k * 2);
+          c.drawImage(p.im, p.x - r, p.y - r, r * 2, r * 2);
+        } else if (p.k === SPARK) {
+          // a dying spark shrinks (thinner, shorter) instead of fading, so sparks batch by width
+          const w = Math.max(0.5, Math.round(p.s * (0.35 + 0.65 * k) * 4) / 4);
+          bucket(B3, p.col + '|' + w, p);
+        } else if (p.k === STAR) {
+          let a = Math.min(1, k * 2.5);
+          if (p.tw) a *= 0.55 + 0.45 * Math.sin(t * 14 + p.ph);
+          const r = p.s * (p.tw ? 1 : 0.5 + 0.5 * Math.sqrt(k));
+          c.globalAlpha = a;
+          rotSprite(c, p.im, p.x, p.y, r, p.rot);
+        } else if (p.k === SHARD && p.glint) {
+          const tw = Math.sin(t * 9 + p.ph);
+          if (tw > 0.55) {
+            c.globalAlpha = (tw - 0.55) * 2.2 * Math.min(1, k * 3);
+            const r = p.s * 1.7;
+            c.drawImage(starSpr('#e6fffb'), p.x - r, p.y - r, r * 2, r * 2);
+          }
+        }
+      }
+      c.lineCap = 'round';
+      for (const [key, arr] of B3) {
+        if (!arr.length) continue;
+        const bar = key.indexOf('|'), col = key.slice(0, bar), w = +key.slice(bar + 1);
+        c.beginPath();
+        for (const p of arr) {
+          const k = p.life / p.max, sp = Math.hypot(p.vx, p.vy) + 1e-3;
+          const len = (Math.min(p.len, sp * 0.045) * (0.4 + 0.6 * k)) / sp;
+          c.moveTo(p.x - p.vx * len, p.y - p.vy * len); c.lineTo(p.x, p.y);
+        }
+        c.globalAlpha = 0.95; c.strokeStyle = col; c.lineWidth = w; c.stroke();
+        if (w >= 1) { c.globalAlpha = 0.7; c.strokeStyle = '#ffffff'; c.lineWidth = w * 0.4; c.stroke(); }
+        arr.length = 0;
+      }
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.lineCap = 'butt'; c.imageSmoothingQuality = sq;
     },
+
+    // above everything in the world: impact flashes and shockwave rings
+    drawOver(c, game) {
+      if (!this.flashes.length && !this.rings.length) return;
+      const sq = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low';
+      c.globalCompositeOperation = 'lighter';
+      drawFlashes(c, this.flashes, 2);
+      drawRings(c, this.rings, 2);
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.imageSmoothingQuality = sq;
+    },
+
     drawPost(c, game) {
-      if (game.flashT > 0) { c.fillStyle = `rgba(255,240,200,${game.flashT * 2})`; c.fillRect(0, 0, W, H); }
-      c.drawImage(vignette(), 0, 0, W, H);
+      // screen space (render.js drops the shake offset here) so it always covers the screen
+      const q = c.imageSmoothingQuality;
+      c.imageSmoothingQuality = 'low';
+      const f = game.flashT;
+      if (f > 0) {
+        // a warm wash over the arena plus a tight bloom at the impact (kept small: big additive
+        // blits are the most expensive thing a software rasterizer does)
+        c.globalAlpha = Math.min(0.3, f * 1.5);
+        c.fillStyle = this.flashCol; c.fillRect(-12, -12, W + 24, H + 24);
+        c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = Math.min(0.7, f * 3.5);
+        const r = 64;
+        c.drawImage(haloSpr(this.flashCol), this.flashX - r, this.flashY - r, r * 2, r * 2);
+        c.globalCompositeOperation = 'source-over';
+        c.globalAlpha = 1;
+      } else if (this.flashCol !== '#fff0c8') { this.flashCol = '#fff0c8'; this.flashX = W / 2; this.flashY = H / 2; }
+      c.drawImage(vignette(), -12, -12, W + 24, H + 24);
+      c.imageSmoothingQuality = q;
     },
   });
+
+  const MOTE_COLS = ['#5ef0d4', '#f08ad8', '#ffd98a'];
+  const MOTE_BOSS = ['#ff9a5a', '#f08ad8', '#ffcf6a'];
+  const GHOST_T = [0.04, 0.08, 0.12, 0.16];
+  const GHOST_A = [0.55, 0.38, 0.24, 0.12];
+  const SAMPLE = [0, 0, 0];
+
+  function compact(arr, dt) {
+    let j = 0;
+    for (let i = 0; i < arr.length; i++) { const f = arr[i]; f.t += dt; if (f.t < f.dur) arr[j++] = f; }
+    arr.length = j;
+  }
+
+  // ------------------------------------------------------------ primitive spawners
+  function part(k, x, y, vx, vy, life, s, col) {
+    const p = {
+      k, x, y, vx, vy, g: 0, dr: 0, life, max: life, s, col, im: null, rot: 0, vr: 0, a: 1,
+      bn: 0, ph: rnd() * TAU, shape: null, hl: null, glint: 0, tw: 0, grow: 0, len: 12, vt: 0,
+    };
+    if (k === DOT || k === SPARK) p.im = glowSpr(col);
+    else if (k === STAR) p.im = starSpr(col);
+    else if (k === DUSTK) p.im = softSpr(col);
+    const ps = FX.particles;
+    if (ps.length < CAP) ps.push(p); else ps[FX._ovf++ % CAP] = p;
+    return p;
+  }
+  // streak sparks fanned around angle `ang` (+-spread); `pre` pre-advances them so a frozen
+  // impact frame already shows a radial spray instead of a clump
+  function sparks(x, y, n, cols, s0, s1, ang, spread, o = {}) {
+    const pre = o.pre || 0, size = o.size || 1, pmin = o.pmin != null ? o.pmin : pre * 0.15;
+    for (let i = 0; i < n; i++) {
+      const a = ang + (rnd() * 2 - 1) * spread, sp = rr(s0, s1), d = rr(pmin, pre);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const p = part(SPARK, x + ca * d, y + sa * d, ca * sp, sa * sp, rr(0.22, 0.45) * (o.life || 1), rr(1, 1.7) * size, pick(cols));
+      p.g = o.g != null ? o.g : 240; p.dr = 3; p.len = o.len || 12;
+    }
+  }
+  function dots(x, y, n, cols, s0, s1, z0, z1, o = {}) {
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * TAU, sp = rr(s0, s1);
+      const p = part(DOT, x + Math.cos(a) * (o.pre || 0), y + Math.sin(a) * (o.pre || 0), Math.cos(a) * sp, Math.sin(a) * sp - (o.up || 0), rr(0.35, 0.7) * (o.life || 1), rr(z0, z1), pick(cols));
+      p.g = o.g != null ? o.g : 80; p.dr = 2.2; p.a = o.a || 1;
+    }
+  }
+  function stars(x, y, n, cols, s0, s1, z0, z1, o = {}) {
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * TAU, sp = rr(s0, s1), d = (o.pre || 0) * rr(0.4, 1);
+      const p = part(STAR, x + Math.cos(a) * d, y + Math.sin(a) * d, Math.cos(a) * sp, Math.sin(a) * sp - (o.up != null ? o.up : 20), rr(0.45, 0.8) * (o.life || 1), rr(z0, z1), pick(cols));
+      p.g = o.g != null ? o.g : 30; p.dr = 2.5; p.rot = rnd() * 0.6; p.vr = rr(-3, 3);
+    }
+  }
+  // chunky rotating debris that bounces on ledges; crystal shards glint
+  function shards(x, y, n, cols, s0, s1, z0, z1, o = {}) {
+    for (let i = 0; i < n; i++) {
+      const a = o.up === false ? rr(0.25, Math.PI - 0.25) : o.up ? rr(Math.PI + 0.35, TAU - 0.35) : rnd() * TAU;
+      const sp = rr(s0, s1), d = (o.pre || 0) * rr(0.3, 1);
+      const col = pick(cols);
+      const p = part(SHARD, x + Math.cos(a) * d, y + Math.sin(a) * d, Math.cos(a) * sp, Math.sin(a) * sp - (o.lift || 0), rr(0.6, 1.1) * (o.life || 1), rr(z0, z1), col);
+      p.g = o.g || 560; p.bn = 1; p.rot = rnd() * TAU; p.vr = rr(-14, 14);
+      p.shape = pick(SHAPES); p.hl = mix(col, '#ffffff', 0.55); p.glint = o.glint ? 1 : 0;
+    }
+  }
+  function confetti(x, y, vx, vy, life) {
+    const col = pick(CONFETTI);
+    const p = part(CONF, x, y, vx, vy, life || rr(6, 8), rr(1.6, 2.6), col);
+    p.hl = mix(col, '#000000', 0.35); p.g = 90; p.dr = 0.6; p.vt = rr(34, 58); p.rot = rnd() * TAU; p.vr = rr(4, 9);
+    return p;
+  }
+  function dustBurst(x, y, n, col, spd, o = {}) {
+    for (let i = 0; i < n; i++) {
+      const a = o.ang != null ? o.ang + rr(-1, 1) * (o.spread || 0.6) : rnd() * TAU;
+      const sp = rr(spd * 0.3, spd);
+      const p = part(DUSTK, x + rr(-2, 2), y + rr(-2, 2), Math.cos(a) * sp, Math.sin(a) * sp, rr(0.45, 0.8) * (o.life || 1), rr(2.5, 4.2) * (o.size || 1), col);
+      p.dr = 3.2; p.g = o.g != null ? o.g : -10; p.a = o.a || 0.6; p.grow = 1.2;
+    }
+  }
+
+  function ring(x, y, r0, r1, dur, col, w, o) {
+    if (FX.rings.length >= RING_CAP) FX.rings.shift();
+    FX.rings.push({ x, y, r0, r1, t: o && o.delay ? -o.delay : 0, dur, col, w, sy: (o && o.sy) || 1, ain: !!(o && o.ain), layer: o && o.under ? 0 : o && o.mid ? 1 : 2 });
+  }
+  function flash(kind, x, y, r, dur, col, o) {
+    if (FX.flashes.length >= FLASH_CAP) FX.flashes.shift();
+    const f = { kind, x, y, r, dur, col, t: o && o.delay ? -o.delay : 0, rot: rnd() * TAU, spin: (rnd() - 0.5) * 0.8, a: (o && o.a) || 1, r2: (o && o.r2) || 0, layer: o && o.mid ? 1 : 2 };
+    if (kind === 'rays') {
+      f.n = (o && o.n) || 12; f.wd = (o && o.wd) || 2.5; f.ri = (o && o.ri) || r * 0.08;
+      f.len = Array.from({ length: f.n }, () => rr(0.55, 1));
+    }
+    FX.flashes.push(f);
+    return f;
+  }
+  function wave(x, y, dir, speed, max, col) {
+    if (FX.waves.length >= WAVE_CAP) FX.waves.shift();
+    FX.waves.push({ x, y, dir, v: speed, max, d: 0, e: 0, step: 7, col: col || DUST });
+  }
+  function screenFlash(col, t, x, y) {
+    const g = G.Game;
+    if (!g) return;
+    if (t >= g.flashT * 0.8 || FX.flashCol === '#fff0c8') { FX.flashCol = col; FX.flashX = x != null ? x : W / 2; FX.flashY = y != null ? y : H / 2; }
+    g.flashT = Math.max(g.flashT, t);
+  }
+  function shake(v, dx, dy) {
+    const g = G.Game;
+    if (!g) return;
+    g.shake = Math.max(g.shake, v);
+    if (dx != null) { const l = Math.hypot(dx, dy) || 1; cam.dx = Math.abs(dx / l); cam.dy = Math.abs(dy / l); }
+  }
+  // camera kick-back: a shove of roughly `px` logical px that springs back
+  function kick(px, py) { cam.vx += px * 55; cam.vy += py * 55; }
+
+  // ------------------------------------------------------------ drawing helpers
+  function rotSprite(c, im, x, y, r, rot) {
+    if (!rot) { c.drawImage(im, x - r, y - r, r * 2, r * 2); return; }
+    c.translate(x, y); c.rotate(rot);
+    c.drawImage(im, -r, -r, r * 2, r * 2);
+    c.rotate(-rot); c.translate(-x, -y);
+  }
+  // colour batches, reused every frame
+  const B1 = new Map(), B2 = new Map(), B3 = new Map();
+  function bucket(map, key, p) { let a = map.get(key); if (!a) map.set(key, (a = [])); a.push(p); }
+  // debris outline as a sub-path; it shrinks away over its last third of life
+  function polyPath(c, p) {
+    const sh = p.shape, s = p.s * Math.min(1, (p.life / p.max) * 3);
+    for (let i = 0; i < sh.length; i++) {
+      const a = p.rot + sh[i][0], r = sh[i][1] * s;
+      const x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r;
+      if (i) c.lineTo(x, y); else c.moveTo(x, y);
+    }
+    c.closePath();
+  }
+  // lit facet: the first two vertices plus the centre
+  function facetPath(c, p) {
+    const sh = p.shape, s = p.s * Math.min(1, (p.life / p.max) * 3) * 0.9;
+    c.moveTo(p.x, p.y);
+    for (let i = 0; i < 2; i++) {
+      const a = p.rot + sh[i][0], r = sh[i][1] * s;
+      c.lineTo(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r);
+    }
+    c.closePath();
+  }
+  // a fluttering paper rectangle (flip shown by squashing its height)
+  function confPath(c, p) {
+    const sc = Math.min(1, p.life * 1.5);
+    const w = p.s * sc, h = p.s * 0.55 * Math.cos(p.ph) * sc;
+    const cs = Math.cos(p.rot), sn = Math.sin(p.rot);
+    c.moveTo(p.x + cs * w - sn * h, p.y + sn * w + cs * h);
+    c.lineTo(p.x - cs * w - sn * h, p.y - sn * w + cs * h);
+    c.lineTo(p.x - cs * w + sn * h, p.y - sn * w - cs * h);
+    c.lineTo(p.x + cs * w + sn * h, p.y + sn * w - cs * h);
+    c.closePath();
+  }
+  function drawFlashes(c, flashes, layer) {
+    for (const f of flashes) {
+      if (f.t < 0 || f.layer !== layer) continue;
+      const k = Math.min(1, f.t / f.dur);
+      switch (f.kind) {
+        case 'burst': {
+          const a = k < 0.35 ? 1 : 1 - (k - 0.35) / 0.65;
+          const r = f.r * (0.82 + 0.38 * ease(k));
+          // small bursts get an extra halo; big ones rely on the sprite's own glow (fill cost)
+          if (f.r <= 22) {
+            c.globalAlpha = a * 0.4;
+            const hr = r * 1.3;
+            c.drawImage(haloSpr(f.col), f.x - hr, f.y - hr, hr * 2, hr * 2);
+          }
+          c.globalAlpha = a;
+          c.globalCompositeOperation = 'source-over';
+          rotSprite(c, burstSpr(f.col), f.x, f.y, r, f.rot + k * f.spin);
+          c.globalCompositeOperation = 'lighter';
+          if (f.r2) { c.globalAlpha = a * 0.8; rotSprite(c, burstSpr('#ffffff'), f.x, f.y, f.r2 * (1 - 0.4 * k), -f.rot * 1.7 - k * f.spin); }
+          break;
+        }
+        case 'glow': {
+          const a = f.a * (k < 0.15 ? 1 : Math.pow(1 - (k - 0.15) / 0.85, 1.6));
+          const r = Math.min(44, f.r) * (0.9 + 0.25 * k);
+          c.globalAlpha = a;
+          c.drawImage(haloSpr(f.col), f.x - r, f.y - r, r * 2, r * 2);
+          break;
+        }
+        case 'rays': {
+          const a = Math.pow(1 - k, 1.5) * f.a;
+          const L = f.r * (0.45 + 0.55 * ease(Math.min(1, k * 1.6)));
+          c.globalAlpha = a;
+          c.fillStyle = f.col;
+          c.beginPath();
+          for (let i = 0; i < f.n; i++) {
+            const an = f.rot + (i / f.n) * TAU + k * 0.25, len = L * f.len[i], wd = f.wd * (1 - 0.5 * k);
+            const ca = Math.cos(an), sa = Math.sin(an);
+            c.moveTo(f.x + ca * f.ri - sa * wd, f.y + sa * f.ri + ca * wd);
+            c.lineTo(f.x + ca * len, f.y + sa * len);
+            c.lineTo(f.x + ca * f.ri + sa * wd, f.y + sa * f.ri - ca * wd);
+          }
+          c.fill();
+          break;
+        }
+        case 'pillar': {
+          const a = f.a * (k < 0.2 ? k / 0.2 : Math.pow(1 - (k - 0.2) / 0.8, 1.3));
+          const w = f.r * (1.2 - 0.6 * k);
+          c.globalAlpha = a;
+          c.drawImage(beamSpr(f.col), f.x - w, -4, w * 2, f.y + 4);
+          const gr = f.r * 2.2;
+          c.drawImage(haloSpr(f.col), f.x - gr, f.y - gr * 0.6, gr * 2, gr * 1.2);
+          break;
+        }
+        case 'crescent': {
+          const a = k < 0.3 ? 1 : 1 - (k - 0.3) / 0.7;
+          const r = f.r * (0.7 + 0.3 * ease(k));
+          c.lineCap = 'round';
+          c.strokeStyle = f.col;
+          for (const [lw, al] of [[4, 0.3], [1.8, 1]]) {
+            c.globalAlpha = a * al; c.lineWidth = lw * (1 - 0.5 * k);
+            c.beginPath(); c.ellipse(f.x, f.y, r, r * 0.62, 0, 0.12 * Math.PI, 0.88 * Math.PI); c.stroke();
+          }
+          c.globalAlpha = a * 0.8;
+          const gr = 7 * (1 - 0.5 * k);
+          c.drawImage(glowSpr(f.col), f.x - gr, f.y - gr * 0.6, gr * 2, gr * 1.6);
+          c.lineCap = 'butt';
+          break;
+        }
+      }
+    }
+  }
+  function drawRings(c, rings, layer) {
+    for (const r of rings) {
+      if (r.layer !== layer || r.t < 0) continue;
+      const k = Math.min(1, r.t / r.dur);
+      const a = r.ain ? Math.sin(Math.PI * k) : Math.pow(1 - k, 1.3);
+      const rad = Math.max(0.5, r.r0 + (r.r1 - r.r0) * ease(k));
+      const lw = r.w * (1 - 0.55 * k);
+      c.strokeStyle = r.col;
+      c.beginPath(); c.ellipse(r.x, r.y, rad, rad * r.sy, 0, 0, TAU);
+      // soft outer stroke only while the ring is small (a wide stroke on a huge ring is costly)
+      if (rad < 130) { c.globalAlpha = a * 0.25; c.lineWidth = lw * 2.4; c.stroke(); }
+      c.globalAlpha = a; c.lineWidth = lw;
+      c.stroke();
+    }
+  }
 
   // vignette pre-rendered once per display scale
   let vig = null;
   function vignette() {
     const s = (G.Main && G.Main.scale) || 1;
     if (vig && vig.s === s) return vig.cv;
-    const cv = document.createElement('canvas'); cv.width = W * s; cv.height = H * s;
-    const g = cv.getContext('2d'); g.scale(s, s);
+    const cv = document.createElement('canvas'); cv.width = (W + 24) * s; cv.height = (H + 24) * s;
+    const g = cv.getContext('2d'); g.scale(s, s); g.translate(12, 12);
     const vg = g.createRadialGradient(W / 2, H / 2, H * 0.4, W / 2, H / 2, H * 0.95);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.45)');
-    g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    g.fillStyle = vg; g.fillRect(-12, -12, W + 24, H + 24);
     vig = { s, cv };
     return cv;
   }
 
-  // camera shake offset in logical px (main.js applies it to the world layer only)
+  // camera offset in logical px (main.js applies it to the world layer only): a smooth rumble
+  // scaled by game.shake and biased along the last impact's axis, plus the sprung kick-back
   FX.shakeOffset = function (game) {
-    const sh = game.shake;
-    if (sh <= 0) return [0, 0];
-    return [(Math.random() - 0.5) * sh * 14, (Math.random() - 0.5) * sh * 14];
+    const sh = Math.max(0, game.shake || 0);
+    let x = cam.x, y = cam.y;
+    if (sh > 0) {
+      const t = game.t, amp = 6.5 * Math.min(1.1, sh);
+      const nx = Math.sin(t * 71 + 0.3) * 0.55 + Math.sin(t * 113 + 2.1) * 0.3 + Math.sin(t * 167 + 4.2) * 0.15;
+      const ny = Math.sin(t * 83 + 1.7) * 0.55 + Math.sin(t * 127 + 0.4) * 0.3 + Math.sin(t * 151 + 3.3) * 0.15;
+      x += nx * amp * (0.35 + 0.65 * cam.dx);
+      y += ny * amp * (0.35 + 0.65 * cam.dy);
+    } else { cam.dx = cam.dy = 0.7; }
+    // whole device pixels only (a fractional offset resamples every blit), and within the 7 px
+    // the sprite layer overscans so the frame edge never shows
+    const s = (G.Main && G.Main.scale) || 1;
+    OFF[0] = Math.round(clamp(x, -7, 7) * s) / s; OFF[1] = Math.round(clamp(y, -7, 7) * s) / s;
+    return [OFF[0], OFF[1]];
   };
+
+  // ------------------------------------------------------------ composite effects
+  // white-yellow impact: spiky star + tight halo + ring + chunky sparks; `lv` escalates size,
+  // heat (gold -> orange), ring count, rays and spark count with every chain link
+  const KICK_COL = ['#ffe08a', '#ffe08a', '#ffc23d', '#ffa53d', '#ff8a3d', '#ff7040', '#ff6050'];
+  function impact(x, y, lv, dir) {
+    // the opening kick sits behind the critter it launches; chain links flash in front (the
+    // impact frame of the collision), nudged up so the colliding pair still shows beneath
+    const R = 6.5 + 4.5 * lv, col = KICK_COL[lv], mid = lv < 2;
+    if (!mid) y -= R * 0.35;
+    flash('burst', x, y, R, 0.2 + 0.03 * lv, col, { r2: lv >= 2 ? R * 0.5 : 0, mid });
+    ring(x, y, R * 0.7, R * 2 + 5 * lv, 0.3 + 0.02 * lv, '#fff4c8', 1.2 + 0.3 * lv, { mid });
+    if (lv >= 2) ring(x, y, R * 0.5, R * 1.4 + 4 * lv, 0.26, col, 0.9 + 0.2 * lv, { delay: 0.05, mid });
+    if (lv >= 3) flash('rays', x, y, R * 2.4, 0.26, '#fff0c0', { n: 6 + lv * 2, wd: 1.2 + 0.2 * lv, a: 0.45, ri: R * 0.6, mid });
+    const ang = dir ? (dir > 0 ? -0.35 : Math.PI + 0.35) : -Math.PI / 2;
+    const hot = lv >= 3 ? ['#fff3b0', '#ffd166', '#ffb347', '#ff8a3d'] : ['#ffffff', '#fff3b0', '#ffd166', '#ffd166'];
+    sparks(x, y, 6 + 4 * lv, hot, 110 + 15 * lv, 230 + 35 * lv, ang, dir ? 1.15 : Math.PI, { pre: R * 1.3, pmin: R * 0.7, size: 1.05 + 0.1 * lv, len: 9 + 2 * lv });
+    if (dir) sparks(x, y, 3 + lv, hot, 60, 140, ang + Math.PI, 0.9, { pre: R * 1.1, pmin: R * 0.6 });
+    if (lv >= 2) stars(x, y, lv, ['#fff3b0', '#ffd166'], 40, 110, 2.6, 4, { pre: R * 0.8 });
+  }
+  // multi-layer explosion: flash core, halo, ring, sparks, crystal debris, smoke
+  function explosion(x, y, r) {
+    flash('burst', x, y, r, 0.3, '#ffa53d', { r2: r * 0.55 });
+    flash('glow', x, y, r * 1.6, 0.35, '#ff8a3d', { a: 0.45 });
+    ring(x, y, r * 0.5, r * 2.4, 0.36, '#ffd6a0', 2);
+    sparks(x, y, Math.round(r * 0.7), ['#ffffff', '#ffd166', '#ffb347', '#ff6b5a', '#c77dff'], 120, 300, 0, Math.PI, { pre: r * 0.9, size: 1.25, len: 14 });
+    shards(x, y, Math.round(r / 6), CRYSTAL, 70, 190, 2, 3.4, { pre: r * 0.4, glint: true, lift: 60 });
+    dots(x, y, 4, ['#ffd166', '#ff8a3d'], 30, 110, 1.6, 2.8, { g: -30 });
+    dustBurst(x, y, 2, '#4a3048', 40, { a: 0.5, size: 1.4, g: -30 });
+  }
+  const crystalBack = (b) => [b.cx + rr(-18, 18), b.y + rr(2, 12)];
+  const mouthOf = (b) => [b.cx + b.dir * 24, b.y + 16];
+
+  // ------------------------------------------------------------ event subscriptions
+  const on = (n, fn) => G.on(n, fn);
+  on('qaReset', () => { rs = 0x5eed1; FX.clear(); cam.dx = cam.dy = 0.7; });
+
+  // --- kicks and chain links: bigger and brighter every link
+  on('kick', (d) => {
+    const e = d.enemy;
+    if (!e) return;
+    const lv = clamp(d.combo || 1, 1, 6), dir = d.dir || 0;
+    // centred on the contact side; drawn behind the flying critters so they read over it
+    const x = e.cx - dir * e.w * 0.5, y = e.y + e.h / 2;
+    impact(x, y, lv, dir);
+    kick((d.dir || 0) * (1 + 0.55 * lv), -0.5 - 0.2 * lv);
+    shake(0.08 + 0.035 * lv, 1, 0.45);
+    if (lv >= 3) screenFlash('#fff0c8', 0.03 + 0.015 * lv, x, y);
+  });
+
+  // --- head bumps: a crescent cracks out of the ledge underside, chips fall, dust hops on top
+  on('bump', (d) => {
+    const p = d.plat;
+    if (!p) return;
+    const x = d.x, y = p.y + p.h;
+    flash('crescent', x, y + 1, 16, 0.42, '#fff2c0');
+    flash('glow', x, y, 12, 0.22, '#ffe6a0', { a: 0.7 });
+    sparks(x, y + 1, 5, ['#ffffff', '#ffe28a'], 60, 140, Math.PI / 2, 1.1, { pre: 4, g: 300 });
+    dustBurst(x, p.y - 1, 3, DUST, 26, { ang: -Math.PI / 2, spread: 1.2, a: 0.45, size: 0.8 });
+    if (d.player && d.player.megaT > 0) ring(x, y, 4, 48, 0.35, '#c77dff', 2);
+  });
+  // --- bonk: pop on the flipped critter
+  on('bonk', (d) => {
+    const e = d.enemy;
+    if (!e) return;
+    const x = e.cx, y = e.y + e.h * 0.5;
+    flash('burst', x - 7, e.y - 1, 6, 0.18, '#ffe28a');
+    ring(x, y, 6, 20, 0.28, '#fff3c0', 1.3);
+    stars(x, e.y - 2, 3, ['#fff3b0', '#ffd166', '#ffffff'], 30, 80, 2.4, 3.6, { pre: 8, up: 50 });
+  });
+
+  // --- Quake Stone: a ring that sweeps the arena, warm flash, every ledge coughs up dust
+  on('quake', () => {
+    const q = G.level && G.level.quake;
+    const x = q ? q.x + q.w / 2 : 240, y = q ? q.y + q.h / 2 : 204;
+    // the core stays off the stone itself so its squash reads: a crescent cracks out under it
+    // where the head hit, light rays and sparks start outside it, the halo is faint
+    const by = q ? q.y + q.h : y + 10;
+    flash('crescent', x, by + 1, 20, 0.4, '#fff2c0');
+    flash('burst', x, by + 3, 10, 0.24, '#ffc24a');
+    flash('glow', x, y, 44, 0.4, '#ffb35a', { a: 0.3 });
+    flash('rays', x, y, 125, 0.42, '#ffe2a0', { n: 12, wd: 3, a: 0.35, ri: 18 });
+    ring(x, y, 36, 330, 0.8, '#ffe6a8', 4.2);
+    ring(x, y, 22, 210, 0.6, '#ff9a4a', 2.4, { delay: 0.05 });
+    sparks(x, y, 28, WARM.concat(['#ffffff']), 170, 420, -Math.PI / 2, Math.PI, { pre: 34, pmin: 15, size: 1.35, len: 16 });
+    stars(x, y, 6, ['#fff3b0', '#ffd166'], 60, 180, 3, 4.5, { pre: 26 });
+    shards(x, y, 8, ['#8f86b8', '#6d6596', '#ffb347'], 90, 220, 1.6, 2.8, { pre: 16, lift: 80 });
+    if (G.level) {
+      // every ledge coughs up a line of dust and sheds chips from its underside
+      for (const pl of G.level.plats) {
+        if (pl.isQuake || pl.hidden) continue;
+        const step = pl.isFloor ? 24 : 18;
+        for (let px = pl.x + 6; px < pl.x + pl.w; px += step) {
+          const p = part(DUSTK, px + rr(-3, 3), pl.y - rr(1, 3), rr(-14, 14), -rr(20, 46), rr(0.6, 0.9), rr(3, 4.6), '#a894b8');
+          p.dr = 2.6; p.g = -6; p.a = 0.42; p.grow = 1.3;
+        }
+        if (!pl.isFloor) for (let px = pl.x + 14; px < pl.x + pl.w; px += 40) shards(px, pl.y + pl.h, 2, STONE, 10, 50, 1.3, 2.3, { up: false, g: 520, life: 0.8 });
+      }
+    }
+    screenFlash('#ffc070', 0.2, x, y);
+    shake(0.55, 0.3, 1);
+    kick(0, 4.5);
+  });
+
+  // --- critters
+  on('spawn', (d) => spawnTell(d.enemy, false));
+  on('recycle', (d) => spawnTell(d.enemy, true));
+  function spawnTell(e, angry) {
+    if (!e) return;
+    if (e.type === 'bat') {
+      // drops in from the ceiling: a shiver of dust and a glint where it will come from
+      const x = e.cx;
+      dustBurst(x, 6, 4, '#8a7a9a', 30, { ang: Math.PI / 2, spread: 0.8, g: 60, a: 0.5 });
+      stars(x, 10, 2, ['#e0c8ff'], 10, 30, 2.4, 3.2, { up: 0 });
+      return;
+    }
+    const left = e.x < W / 2;
+    const A = G.Art;
+    const m = A.burrowMouth ? A.burrowMouth(left ? 0 : W, G.TOP_TIER_Y, !left) : { x: left ? 18 : W - 18, y: G.TOP_TIER_Y - 8 };
+    const col = angry ? '#ff6a4a' : '#ffcf7a';
+    flash('glow', m.x, m.y, 20, 0.7, col, { a: 0.8 });
+    ring(m.x, m.y, 4, 22, 0.45, col, 1.6);
+    dustBurst(m.x, m.y + 4, 6, angry ? '#a0705a' : '#a8927c', 55, { ang: left ? -0.3 : Math.PI + 0.3, spread: 0.7, g: 30, a: 0.6 });
+    dots(m.x, m.y, angry ? 6 : 3, angry ? ['#ff6a4a', '#ffb347'] : ['#ffd98a'], 20, 70, 1, 1.8, { g: -20 });
+  }
+  on('wake', (d) => {
+    const e = d.enemy;
+    if (!e) return;
+    const x = e.cx, y = e.y + e.h / 2;
+    ring(x, y, 4, 22, 0.32, '#ff4a4a', 2);
+    flash('glow', x, y, 16, 0.3, '#ff3a3a', { a: 0.9 });
+    sparks(x, y, 7, ['#ff6a5a', '#ffb347', '#ffffff'], 70, 160, -Math.PI / 2, 1, { pre: 6 });
+  });
+  on('angry', (d) => {
+    const e = d.enemy;
+    if (!e) return;
+    ring(e.cx, e.y + e.h / 2, 3, 18, 0.3, '#ff5a4a', 1.6);
+    dustBurst(e.cx, e.y, 4, '#d8c8d8', 30, { ang: -Math.PI / 2, spread: 0.9, a: 0.5, size: 0.8, g: -30 });
+  });
+  on('frenzy', (d) => {
+    const e = d.enemy;
+    if (!e) return;
+    ring(e.cx, e.y + e.h / 2, 4, 30, 0.4, '#ff3a3a', 2.4);
+    flash('burst', e.cx, e.y + e.h / 2, 10, 0.25, '#ff5a4a');
+  });
+  on('swoop', (d) => {
+    const e = d.enemy;
+    if (!e) return;
+    // dive-bomb glint
+    const p = part(STAR, e.cx, e.y + e.h * 0.4, 0, 0, 0.35, 6, '#ff6a6a');
+    p.vr = 6;
+    ring(e.cx, e.y + e.h * 0.4, 2, 14, 0.25, '#ff6a6a', 1.4);
+  });
+  on('shatter', (d) => {
+    const e = d.enemy;
+    if (!e) return;
+    const x = e.cx, y = e.y + e.h / 2;
+    flash('burst', x, y, 12, 0.24, '#bff0ff', { r2: 6 });
+    ring(x, y, 4, 28, 0.32, '#dff8ff', 1.8);
+    shards(x, y, 12, ICE, 80, 200, 1.6, 3, { pre: 5, glint: true, lift: 70 });
+    stars(x, y, 3, ['#e6fbff', '#8fe3ff'], 30, 90, 2.4, 3.4);
+  });
+  on('split', (d) => {
+    const e = d.enemy;
+    if (!e) return;
+    ring(e.cx, e.y + e.h / 2, 4, 24, 0.3, '#7dffb0', 1.8);
+    shards(e.cx, e.y + e.h / 2, 7, ['#5fd49a', '#a5d85a', '#3fae7a'], 60, 150, 1.4, 2.4, { lift: 60 });
+  });
+  on('snuff', (d) => {
+    const w = d.wisp;
+    if (!w) return;
+    const x = w.cx, y = w.y + w.h / 2;
+    ring(x, y, 3, 20, 0.3, '#ffb347', 1.6);
+    dustBurst(x, y, 4, '#7a6a7a', 26, { g: -30, a: 0.55 });
+    dots(x, y, 6, ['#ffb347', '#ff6b5a'], 20, 70, 1, 1.8, { g: -60 });
+  });
+
+  // --- pickups
+  on('collect', (d) => {
+    const k = d.pickup;
+    if (!k) return;
+    const x = k.cx, y = k.y + 4;
+    if (k.kind === 'coin') {
+      ring(x, y, 2, 13, 0.26, '#ffd34a', 1.2);
+      stars(x, y, 3, ['#fff6c0', '#ffd34a'], 20, 70, 2.2, 3.4, { pre: 3, up: 40 });
+      return;
+    }
+    const col = (G.Art.gemColor && G.Art.gemColor[k.kind]) || '#c77dff';
+    flash('burst', x, y, 12, 0.3, col, { r2: 6 });
+    ring(x, y, 3, 30, 0.4, col, 2);
+    ring(x, y, 2, 18, 0.3, '#ffffff', 1.2, { delay: 0.06 });
+    stars(x, y, 6, [col, '#ffffff'], 40, 110, 2.6, 4, { pre: 4, up: 30 });
+  });
+
+  // --- players
+  on('hurt', (d) => {
+    const p = d.player;
+    if (!p) return;
+    const x = p.cx, y = p.y + p.h / 2;
+    flash('burst', x, y, 16, 0.3, '#ff5a6a', { r2: 8 });
+    ring(x, y, 5, 44, 0.42, '#ff6a7a', 2.6);
+    sparks(x, y, 14, ['#ff5a6a', '#ffffff', '#ffb0b8'], 100, 240, 0, Math.PI, { pre: 8, size: 1.2 });
+    screenFlash('#ff3a5a', 0.12, x, y);
+    kick(rr(-2, 2), -2.5);
+  });
+  on('shieldPop', (d) => {
+    const p = d.player;
+    if (!p) return;
+    const x = p.cx, y = p.y + p.h / 2;
+    ring(x, y, 10, 34, 0.38, '#8fd8ff', 2.4);
+    flash('glow', x, y, 26, 0.3, '#8fd8ff', { a: 0.8 });
+    shards(x, y, 8, ['#cfefff', '#8fd8ff', '#ffffff'], 60, 150, 1.2, 2.2, { pre: 10, glint: true, lift: 40 });
+  });
+  on('respawn', (d) => {
+    const p = d.player;
+    if (!p) return;
+    const col = (G.Art.playerPalette && G.Art.playerPalette[p.idx] && G.Art.playerPalette[p.idx].light) || '#fff3c0';
+    flash('pillar', p.cx, p.y + p.h, 7, 0.75, col, { a: 0.9 });
+    ring(p.cx, p.y + p.h, 3, 26, 0.4, col, 1.8, { sy: 0.35 });
+    stars(p.cx, p.y + p.h / 2, 5, [col, '#ffffff'], 10, 50, 2.4, 3.4, { up: 50, g: -20 });
+  });
+  on('oneUp', (d) => {
+    const p = d.player;
+    if (!p) return;
+    ring(p.cx, p.y + p.h / 2, 6, 34, 0.45, '#7dffb0', 2);
+    stars(p.cx, p.y, 6, ['#7dffb0', '#ffffff'], 30, 90, 2.6, 3.6, { up: 40 });
+  });
+  on('waveClear', (d) => {
+    const g = G.Game;
+    if (d.def && d.def.boss) { startCelebration(9); return; }
+    if (!g) return;
+    for (const p of g.players) if (p.alive) {
+      ring(p.cx, p.y + p.h / 2, 6, 30, 0.45, '#ffd166', 1.6);
+      stars(p.cx, p.y + p.h / 2, 5, ['#fff3b0', '#ffd166', '#5ef0d4'], 30, 90, 2.4, 3.6, { up: 60 });
+    }
+  });
+  on('victory', () => {
+    startCelebration(10);
+    for (const side of [-1, 1]) {
+      const x = side < 0 ? 12 : W - 12;
+      for (let i = 0; i < 46; i++) {
+        const a = -Math.PI / 2 - side * rr(0.25, 0.8), sp = rr(140, 330);
+        const p = confetti(x, H - 30, Math.cos(a) * sp, Math.sin(a) * sp, rr(5, 7));
+        p.dr = 1.6;
+      }
+    }
+  });
+  function startCelebration(sec) { FX.celebT = Math.max(FX.celebT, sec); }
+
+  // --- boss
+  on('bossLand', (d) => {
+    const b = d.boss;
+    if (!b) return;
+    const x = b.cx, y = b.y + b.h;
+    ring(x, y, 10, 120, 0.5, '#ffd6a0', 2.6, { sy: 0.24, under: true });
+    ring(x, y, 6, 80, 0.42, '#fff3d8', 1.6, { sy: 0.24, delay: 0.05, under: true });
+    wave(x - 18, y, -1, 260, 120); wave(x + 18, y, 1, 260, 120);
+    dustBurst(x, y - 3, 8, DUST, 70, { ang: -Math.PI / 2, spread: 1.4, a: 0.6, size: 1.3 });
+    shards(x, y - 2, 6, STONE, 70, 160, 1.4, 2.6, { up: true });
+    shake(0.35, 0.2, 1);
+    kick(0, 3.5);
+  });
+  on('bossStomp', (d) => {
+    const b = d.boss;
+    if (!b) return;
+    const x = b.cx, y = b.y + b.h;
+    ring(x, y, 20, 250, 0.7, '#ffcf8a', 4, { sy: 0.2, under: true });
+    flash('glow', x, y, 50, 0.35, '#ffb35a', { a: 0.7 });
+    wave(x - 30, y, -1, 330, W); wave(x + 30, y, 1, 330, W);
+    sparks(x, y - 2, 12, WARM, 120, 260, -Math.PI / 2, 1.2, { pre: 10 });
+    kick(0, 2.5);
+  });
+  on('bossLeap', (d) => {
+    const b = d.boss;
+    if (!b) return;
+    dustBurst(b.cx, b.y + b.h - 2, 7, DUST, 60, { ang: -Math.PI / 2, spread: 1.3, a: 0.55, size: 1.2 });
+    ring(b.cx, b.y + b.h, 6, 50, 0.35, '#ffe0b0', 2, { sy: 0.25, under: true });
+  });
+  on('bossWindup', (d) => {
+    const b = d.boss;
+    if (!b) return;
+    // anticipation: energy gathers at its feet
+    const dur = Math.max(0.25, b.windupDur || 0.45);
+    ring(b.cx, b.y + b.h, 60, 10, dur, '#ff9a4a', 2.4, { sy: 0.3, ain: true, under: true });
+    ring(b.cx, b.y + b.h / 2, 46, 8, dur * 0.9, '#ffcf8a', 1.6, { ain: true });
+    dustBurst(b.cx, b.y + b.h - 2, 5, DUST, 40, { ang: -Math.PI / 2, spread: 1.4, a: 0.45 });
+  });
+  on('bossSpitStart', (d) => {
+    const b = d.boss;
+    if (!b) return;
+    const [x, y] = mouthOf(b);
+    ring(x, y, 22, 4, 0.5, '#9dff7a', 1.8, { ain: true });
+    flash('glow', x, y, 14, 0.55, '#7dff8a', { a: 0.6 });
+  });
+  on('bossSpit', (d) => {
+    const b = d.boss;
+    if (!b) return;
+    const [x, y] = mouthOf(b);
+    ring(x, y, 3, 20, 0.28, '#9dff7a', 1.6);
+    shards(x, y, 6, ['#5fd49a', '#a5d85a', '#3fae7a'], 60, 140, 1.2, 2.2, { lift: 40 });
+  });
+  on('bossCrack', (d) => {
+    const b = d.boss;
+    if (!b) return;
+    const n = clamp(d.crack || 1, 1, 4);
+    const [x, y] = crystalBack(b);
+    flash('burst', x, y, 10 + 3 * n, 0.24, '#ffe28a', { r2: 6 });
+    ring(x, y, 4, 24 + 6 * n, 0.3, '#fff3c0', 1.8);
+    sparks(x, y, 10 + 4 * n, ['#ffffff', '#ffe28a', '#5ef0d4'], 120, 260, -Math.PI / 2, 1.2, { pre: 8, size: 1.2 });
+    shards(x, y, 2 + n, CRYSTAL, 60, 150, 1.6, 2.8, { up: true, glint: true });
+    kick(rr(-1, 1), 1.5);
+  });
+  on('bossFlip', (d) => {
+    const b = d.boss;
+    if (!b) return;
+    const x = b.cx, y = b.y + b.h / 2;
+    flash('burst', x, y, 26, 0.34, '#ffc23d', { r2: 14 });
+    flash('glow', x, y, 44, 0.4, '#ffe6a0', { a: 0.55 });
+    flash('rays', x, y, 100, 0.4, '#fff0c0', { n: 12, wd: 2.6, a: 0.4 });
+    ring(x, y, 14, 100, 0.48, '#fff4c8', 3);
+    ring(x, y, 10, 70, 0.4, '#ffc23d', 2, { delay: 0.06 });
+    sparks(x, y, 26, HOT.concat(['#ffb347']), 150, 340, 0, Math.PI, { pre: 22, size: 1.3, len: 14 });
+    stars(x, y, 7, ['#fff3b0', '#ffd166', '#ffffff'], 50, 150, 3, 4.6, { pre: 16 });
+    shards(x, y, 8, CRYSTAL, 80, 200, 2, 3.2, { pre: 8, glint: true, lift: 60 });
+    screenFlash('#fff4d0', 0.08, x, y);
+    shake(0.4, 0.3, 1);
+    kick(0, 2.5);
+  });
+  on('bossHurt', (d) => {
+    const b = d.boss;
+    if (!b) return;
+    const x = b.cx, y = b.y + b.h / 2;
+    flash('burst', x, y, 24, 0.32, '#e8d8ff', { r2: 15 });
+    flash('glow', x, y, 40, 0.35, '#ffffff', { a: 0.5 });
+    ring(x, y, 12, 95, 0.5, '#ffffff', 3.4);
+    ring(x, y, 8, 66, 0.42, '#c77dff', 2.4, { delay: 0.05 });
+    sparks(x, y, 26, ['#ffffff', '#e6d0ff', '#5ef0d4', '#c77dff'], 150, 340, 0, Math.PI, { pre: 20, size: 1.35, len: 15 });
+    shards(x, y - 6, 16, CRYSTAL, 90, 240, 2.2, 3.6, { pre: 12, glint: true, lift: 90 });
+    stars(x, y, 5, ['#ffffff', '#c77dff'], 40, 120, 3, 4.4, { pre: 12 });
+    screenFlash('#ffffff', 0.12, x, y);
+    shake(0.6, 0.35, 1);
+    kick(0, 4);
+  });
+  on('bossPhase', (d) => {
+    const b = d.boss;
+    if (!b) return;
+    const x = b.cx, y = b.y + b.h / 2;
+    ring(x, y, 20, 150, 0.6, '#ff4a3a', 3.4, { delay: 0.12 });
+    flash('rays', x, y, 140, 0.55, '#ff6a4a', { n: 12, wd: 3, a: 0.45, delay: 0.1 });
+    dustBurst(x, b.y + 4, 8, '#d8b8c8', 40, { ang: -Math.PI / 2, spread: 1.2, a: 0.5, g: -40, size: 1.2 });
+  });
+  on('bossRecover', (d) => {
+    const b = d.boss;
+    if (!b) return;
+    ring(b.cx, b.y + b.h, 8, 60, 0.4, '#ff8a5a', 2, { sy: 0.28, under: true });
+    dustBurst(b.cx, b.y + b.h - 3, 6, DUST, 50, { ang: -Math.PI / 2, spread: 1.3, a: 0.5 });
+  });
+  // the killing blow: one white-hot freeze-frame burst (bossDie and knockout share it)
+  function knockout(b) {
+    if (!b || FX._ko.has(b)) return;
+    FX._ko.add(b);
+    const x = b.cx, y = b.y + b.h / 2;
+    flash('burst', x, y, 40, 0.42, '#ffe28a', { r2: 24 });
+    flash('glow', x, y, 56, 0.35, '#fff4e0', { a: 0.7 });
+    flash('rays', x, y, 170, 0.5, '#fff6d8', { n: 16, wd: 4, a: 0.45 });
+    ring(x, y, 30, 300, 0.85, '#ffffff', 5);
+    ring(x, y, 16, 200, 0.7, '#ffc23d', 3, { delay: 0.06 });
+    ring(x, b.y + b.h, 20, 220, 0.7, '#ffe6b0', 2.6, { sy: 0.22, under: true });
+    sparks(x, y, 50, ['#ffffff', '#fff3b0', '#ffd166', '#ff7ab8', '#c77dff', '#5ef0d4'], 160, 420, 0, Math.PI, { pre: 36, size: 1.5, len: 18 });
+    shards(x, y, 24, CRYSTAL, 100, 280, 2.4, 4, { pre: 14, glint: true, lift: 110 });
+    stars(x, y, 10, ['#ffffff', '#fff3b0', '#c77dff'], 60, 180, 3.4, 5, { pre: 24 });
+    screenFlash('#ffffff', 0.22, x, y);
+    shake(0.7, 0.5, 1);
+    kick(0, 5);
+  }
+  on('bossDie', (d) => knockout(d.boss));
+  on('knockout', (d) => knockout(d.boss));
+  // death throes: A's ruptures (bossPop) become multi-layer explosions
+  on('bossPop', (d) => {
+    const b = d.boss;
+    const x = d.x != null ? d.x : b ? b.cx : W / 2, y = d.y != null ? d.y : b ? b.y + b.h / 2 : H / 2;
+    const k = d.k || 0;
+    explosion(x, y, (d.big ? 18 : 12) + 5 * k);
+    if (d.big) screenFlash('#ffc080', 0.16, x, y);
+    kick(rr(-2, 2), rr(1, 2.5) * (d.big ? 1.5 : 1));
+  });
+  on('bossExplode', (d) => {
+    const b = d.boss;
+    const x = b ? b.cx : W / 2, y = b ? b.y + b.h / 2 : H / 2;
+    flash('burst', x, y, 64, 0.6, '#ffd166', { r2: 40 });
+    flash('glow', x, y, 72, 0.55, '#fff0d0', { a: 0.8 });
+    flash('rays', x, y, 280, 0.75, '#fff6d8', { n: 20, wd: 5, a: 0.5 });
+    ring(x, y, 40, 380, 1, '#ffffff', 6);
+    ring(x, y, 24, 280, 0.85, '#ffd166', 3.6, { delay: 0.07 });
+    ring(x, y, 12, 200, 0.75, '#c77dff', 2.6, { delay: 0.14 });
+    sparks(x, y, 80, ['#ffffff', '#fff3b0', '#ffd166', '#ffb347', '#ff7ab8', '#c77dff', '#5ef0d4'], 180, 480, 0, Math.PI, { pre: 50, size: 1.6, len: 20 });
+    shards(x, y, 36, CRYSTAL, 120, 320, 2.6, 4.6, { pre: 20, glint: true, lift: 140 });
+    stars(x, y, 18, ['#ffffff', '#fff3b0', '#5ef0d4', '#ff9ad8'], 60, 220, 3.4, 5.2, { pre: 30 });
+    dustBurst(x, y, 10, '#4a3048', 90, { a: 0.55, size: 1.6, g: -20 });
+    screenFlash('#ffffff', 0.3, x, y);
+    shake(0.9, 0.6, 1);
+    kick(0, 6);
+    startCelebration(9);
+  });
 })();
