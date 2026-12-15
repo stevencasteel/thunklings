@@ -628,22 +628,29 @@
     c.imageSmoothingQuality = q;
     c.restore();
     if (warn) {
-      // crack glint where it is tearing loose from the ceiling, with grit trickling down
-      const by = tip - SPIKE_H + 2;
+      // crack glint where it is tearing loose from the ceiling, with grit trickling down (kept
+      // below the HUD band: the spike's root can sit behind the top plates)
+      const root = tip - SPIKE_H + 2, high = root < 20, by = high ? 22 : root, gx = high ? cx + 4 : cx + 7;
       c.save();
-      c.lineCap = 'round';
+      c.lineCap = 'round'; c.lineJoin = 'round';
       c.globalAlpha = 0.5 + 0.5 * k;
       for (const [lw, col] of [[1.6, '#1c0b14'], [0.7, '#ffd8a0']]) {
         c.lineWidth = lw; c.strokeStyle = col; c.beginPath();
-        c.moveTo(cx - 9, by - 1); c.lineTo(cx - 13, by - 3); c.lineTo(cx - 17, by - 2);
-        c.moveTo(cx + 9, by - 1); c.lineTo(cx + 12, by + 1); c.lineTo(cx + 16, by);
-        c.moveTo(cx - 4, by - 1); c.lineTo(cx - 6, by - 5);
+        if (high) {
+          // its root is up behind the HUD plates: the fracture splits across the spike's body
+          c.moveTo(cx - 5.5, by - 1); c.lineTo(cx - 2, by + 1); c.lineTo(cx + 1, by - 1.5); c.lineTo(cx + 5, by + 0.5);
+          c.moveTo(cx + 1, by - 1.5); c.lineTo(cx + 2, by - 4);
+        } else {
+          c.moveTo(cx - 9, by - 1); c.lineTo(cx - 13, by - 3); c.lineTo(cx - 17, by - 2);
+          c.moveTo(cx + 9, by - 1); c.lineTo(cx + 12, by + 1); c.lineTo(cx + 16, by);
+          c.moveTo(cx - 4, by - 1); c.lineTo(cx - 6, by - 5);
+        }
         c.stroke();
       }
       const gl = 0.5 + 0.5 * Math.sin(t * 13 + d.x);
-      A.drawGlow(c, cx + 7, by - 1, 6 + 3 * gl, '255,230,190', 0.6 * gl + 0.3 * k);
+      A.drawGlow(c, gx, by - 1, 6 + 3 * gl, '255,230,190', 0.6 * gl + 0.3 * k);
       const st = A.starSprite('#fff4d0'), sz = 4 + 3 * gl;
-      c.drawImage(st, cx + 7 - sz / 2, by - 1 - sz / 2, sz, sz);
+      c.drawImage(st, gx - sz / 2, by - 1 - sz / 2, sz, sz);
       c.fillStyle = '#d8c8d8';
       for (let i = 0; i < 3; i++) {
         const ph = (t * 1.8 + i * 0.37 + d.x * 0.01) % 1;
