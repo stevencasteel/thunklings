@@ -714,11 +714,92 @@
     return fstyle[k] || (fstyle[k] = { f: 'h', fill: [mix(col, '#ffffff', 0.55), col, mix(col, '#000000', 0.18)], ol: '#1f0a1c', shine: true, glow: big ? 'rgba(255,190,80,0.6)' : null });
   };
   const MULT = { 1: 0, 2: 1, 4: 2, 8: 3 };
+  // chain links escalate: each tier is >= 1.25x the size of the one before and hotter in hue
   const SCORE_ST = [
-    { f: 'h', fill: ['#ffffff', '#efe9ff'], ol: '#1f0a1c' },
-    ST.combo[1], ST.combo[2], ST.combo[3],
+    { f: 'h', fill: ['#ffffff', '#fff6e4', '#e9dcc6'], ol: '#1f0a1c' },
+    { f: 'h', fill: ['#fff7c8', '#ffc83a', '#ff8a1a'], ol: '#2b0a12', shine: true, glow: 'rgba(255,170,40,0.55)' },
+    { f: 'h', fill: ['#fff2b8', '#ff8f2a', '#ff3a22'], ol: '#2b0610', shine: true, glow: 'rgba(255,100,30,0.8)' },
+    { f: 'h', fill: ['#ffffff', '#ffb52a', '#ff1a46'], ol: '#2b0610', shine: true, glow: 'rgba(255,50,70,0.95)' },
   ];
-  const SCORE_SZ = [7.5, 8.5, 10.5, 13];
+  const TAG_ST = [
+    SCORE_ST[0],
+    { f: 'h', fill: ['#ffe9b0', '#ff9a2a', '#ff5a1a'], ol: '#2b0610', shine: true },
+    { f: 'h', fill: ['#ffd6b0', '#ff5a3a', '#e01a3a'], ol: '#2b0610', shine: true },
+    { f: 'h', fill: ['#ffffff', '#ff6a6a', '#e0103a'], ol: '#2b0610', shine: true, glow: 'rgba(255,40,80,0.8)' },
+  ];
+  const SCORE_SZ = [8.5, 11, 14, 17.5];
+  const WORD_SZ = 9, WORD_BIG = 10.5;
+  // a dark rounded tag behind word floaters so they read over bricks, moss and critters
+  function pillE(w, h, col) {
+    w = Math.round(w); h = Math.round(h);
+    const M = 3;
+    return cached(`pill:${w}x${h}:${col}`, w + M * 2, h + M * 2, (g, cw, ch, s) => {
+      const r = h / 2;
+      g.save(); g.shadowColor = 'rgba(0,0,0,0.65)'; g.shadowBlur = 2.2 * s; g.shadowOffsetY = 0.9 * s;
+      g.fillStyle = 'rgba(20,8,28,0.9)'; rr(g, M, M, w, h, r); g.fill(); g.restore();
+      g.lineWidth = 1; g.strokeStyle = '#0a0410'; rr(g, M + 0.5, M + 0.5, w - 1, h - 1, r - 0.5); g.stroke();
+      g.lineWidth = 0.75; g.strokeStyle = col; g.globalAlpha = 0.85; rr(g, M + 1.4, M + 1.4, w - 2.8, h - 2.8, r - 1.4); g.stroke();
+      g.globalAlpha = 1; g.fillStyle = 'rgba(255,255,255,0.09)'; rr(g, M + 2.5, M + 1.8, w - 5, h * 0.34, r * 0.5); g.fill();
+      // little crystal studs at the ends
+      for (const sx of [M + 2.6, M + w - 2.6]) {
+        g.beginPath(); g.moveTo(sx, M + h / 2 - 2); g.lineTo(sx + 1.4, M + h / 2); g.lineTo(sx, M + h / 2 + 2); g.lineTo(sx - 1.4, M + h / 2); g.closePath();
+        g.fillStyle = col; g.fill();
+      }
+    });
+  }
+
+  // settled size of a floater (pk = 1), relative to its anchor (x = centre, y = capital centre)
+  function fMeasure(f) {
+    if (f.kind === 'score') {
+      const tier = f.tier;
+      f.size = SCORE_SZ[tier] + (f.big ? 3 : 0);
+      f.st = f.big ? SCORE_ST[2] : tier === 0 && f.col !== '#ffffff' ? floatStyle(f.col) : SCORE_ST[tier];
+      f.tagStr = f.tag ? (f.big ? f.tag : `x${f.mult}`) : null;
+      f.tsz = f.big ? 8 : f.size * 0.82;
+      f.tst = f.big ? ST.gold : TAG_ST[Math.max(1, tier)];
+      f.nw = tw(f.num, f.size, f.st);
+      f.tgw = f.tagStr && !f.big ? tw(f.tagStr, f.tsz, f.tst) + 1.5 : 0;
+      f.w = f.big && f.tagStr ? Math.max(f.nw, tw(f.tagStr, f.tsz, f.tst)) : f.nw + f.tgw;
+      f.hTop = f.size * 0.47 + (f.big && f.tagStr ? f.size * 0.95 : 0);
+      f.hBot = f.size * 0.52;
+    } else {
+      f.size = f.big ? WORD_BIG : WORD_SZ;
+      f.st = floatStyle(f.col, false);
+      f.pw = Math.ceil(tw(f.str, f.size, f.st) + 12);
+      f.ph = Math.round(capH('h', f.size) + 7.5);
+      f.w = f.pw; f.hTop = f.hBot = f.ph / 2;
+    }
+  }
+  // where a floater ends up once it has risen (k scales it about its anchor)
+  function fBox(f, k, gap) {
+    const cx = f.x + f.ox, cy = f.y + f.oy - f.rise, hw = (f.w * k) / 2 + gap;
+    return { x0: cx - hw, x1: cx + hw, y0: cy - f.hTop * k - gap, y1: cy + f.hBot * k + gap };
+  }
+  const hits = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+  // Word floaters never rest on a ledge band (y 96/146/196 + 8 px stone + moss): pick the nearest
+  // anchor whose whole rise stays in open air, preferring to go up.
+  function clearLedges(f) {
+    const L = G.level;
+    if (!L || !L.plats) return f.y;
+    const x0 = f.x - f.w / 2 - 1, x1 = f.x + f.w / 2 + 1;
+    const bands = [];
+    for (const p of L.plats) {
+      if (p.isFloor || p.hidden || p.x + p.w < x0 || p.x > x1) continue;
+      bands.push([p.y - 4, p.y + p.h + 4]);
+    }
+    const hh = f.ph / 2 + 0.5, R = f.rise + 2.5;
+    const ok = (y) => y + hh <= G.FLOOR_Y - 3 && y - R - hh >= 24 && bands.every(([a, b]) => y + hh <= a || y - R - hh >= b);
+    if (ok(f.y)) return f.y;
+    let best = null, cost = 1e9;
+    for (const [a, b] of bands) {
+      for (const cy of [a - hh, b + R + hh]) {
+        if (!ok(cy)) continue;
+        const k = cy < f.y ? f.y - cy : (cy - f.y) * 2 + 6;
+        if (k < cost) { cost = k; best = cy; }
+      }
+    }
+    return best != null ? best : f.y;
+  }
 
   // ------------------------------------------------------------------ public API
   // legacy helper kept for any external caller: top-anchored text
@@ -734,26 +815,54 @@
 
     // floating score / status text in world coords
     pop(x, y, str, col) {
-      const f = { x, y, str: String(str), col: hex6(col || '#ffffff'), t: 0 };
+      const f = { x, y, str: String(str), col: hex6(col || '#ffffff'), t: 0, ox: 0, oy: 0 };
       const m = /^([+-]?\d+)(?:\s+(.+))?$/.exec(f.str);
-      const tall = !!(m && m[2] && !/^x\d+$/i.test(m[2]));
-      // stack: lift young floaters out of the way of the new one instead of overprinting
-      for (const o of this.floaters) {
-        if (Math.abs(o.x - x) > 34) continue;
-        const gap = 11 + (tall ? 9 : 0);
-        const oy = o.y - 16 * outCubic(Math.min(1, o.t / 0.9));
-        if (oy > y - gap && oy < y + 7 + (o.big ? 9 : 0)) o.y -= oy - (y - gap);
-      }
       if (m) {
         f.kind = 'score'; f.num = m[1]; f.tag = m[2] || null;
         const mm = f.tag && /^x(\d+)$/i.exec(f.tag);
         f.mult = mm ? +mm[1] : 1;
         f.big = !!f.tag && !mm;
+        f.tier = MULT[f.mult] != null ? MULT[f.mult] : f.mult > 8 ? 3 : 0;
         if (f.mult > 1) f.y -= 7; // chain-link scores clear the impact star they sit on
-        f.life = f.big ? 1.7 : 1.15;
-      } else { f.kind = 'word'; f.life = 1.3; f.big = /1UP|KING|PERFECT|FLAWLESS/.test(f.str); }
+        f.life = f.big ? 1.7 : f.tier ? 1.35 : 1.15;
+        f.rise = 16;
+      } else {
+        f.kind = 'word'; f.life = 1.3; f.big = /1UP|KING|PERFECT|FLAWLESS/.test(f.str);
+        f.rise = 9;
+      }
+      fMeasure(f);
+      f.x = clamp(f.x, f.w / 2 + 3, W - f.w / 2 - 3);
+      if (f.kind === 'word') f.y = clearLedges(f);
+      this.makeRoom(f);
       this.floaters.push(f);
       if (this.floaters.length > 40) this.floaters.shift();
+    },
+    // A new score pops right where the last one did during a chain: shove every young floater it
+    // would cover sideways by its full width (away from the newcomer) and a step up, cascading,
+    // so a chain reads as a staircase of numbers instead of a pile.
+    makeRoom(nf) {
+      const hot = nf.kind === 'score' && (nf.tier > 0 || nf.big);
+      const placed = [fBox(nf, hot ? 1.22 : 1.06, 1.5)];
+      for (let i = this.floaters.length - 1; i >= 0; i--) {
+        const o = this.floaters[i];
+        if (o.t > o.life - 0.12) continue;
+        const b = fBox(o, 1, 1);
+        const first = placed.find((p) => hits(b, p));
+        if (!first) { placed.push(b); continue; }
+        let side = Math.sign((b.x0 + b.x1) - (first.x0 + first.x1)) || (o.x > W / 2 ? -1 : 1);
+        let dx = 0, dy = -Math.min(7, (b.y1 - b.y0) * 0.6), flips = 0;
+        for (let it = 0; it < 8; it++) {
+          const bb = { x0: b.x0 + dx, x1: b.x1 + dx, y0: b.y0 + dy, y1: b.y1 + dy };
+          const p = placed.find((q) => hits(bb, q));
+          if (!p) break;
+          if (flips < 2) {
+            dx += side > 0 ? p.x1 + 1.5 - bb.x0 : p.x0 - 1.5 - bb.x1;
+            if (b.x0 + dx < 3 || b.x1 + dx > W - 3) { flips++; side = -side; dx = 0; }
+          } else dy += p.y0 - 1.5 - bb.y1; // no room either side: straight up
+        }
+        o.ox += dx; o.oy += dy;
+        placed.push({ x0: b.x0 + dx, x1: b.x1 + dx, y0: b.y0 + dy, y1: b.y1 + dy });
+      }
     },
     update(dt) {
       for (const f of this.floaters) f.t += dt;
@@ -832,48 +941,57 @@
 
     // ---------------------------------------------------------------- floaters
     drawFloaters(c) {
-      const floor = 26;
-      for (const f of this.floaters) {
+      const fl = this.floaters;
+      if (!fl.length) return;
+      const L = this._fl || (this._fl = []);
+      L.length = 0;
+      // Lay out this frame newest-first: an older floater still touching a newer one (slam-in
+      // overshoot, uneven rise) yields upward, so two numbers never overprint.
+      for (let i = fl.length - 1; i >= 0; i--) {
+        const f = fl[i];
         const a = clamp((f.life - f.t) / 0.32, 0, 1);
-        const rise = 16 * outCubic(Math.min(1, f.t / 0.9));
-        let y = Math.max(floor, f.y - 2 - rise);
+        if (a <= 0.01) continue;
+        const rise = f.rise * outCubic(Math.min(1, f.t / 0.9)) + (f.kind === 'word' ? (f.t / f.life) * 2 : 0);
+        let pk;
+        if (f.kind === 'score') pk = f.tier > 0 || f.big ? 1 + (0.22 + 0.1 * f.tier) * (1 - outCubic(f.t / 0.22)) : 0.6 + 0.4 * outBack(f.t / 0.16, 2);
+        else pk = 0.45 + 0.55 * outBack(f.t / 0.16, 3.6);
+        const kk = Math.max(1, pk), hw = (f.w * kk) / 2;
+        const x = clamp(f.x + f.ox, hw + 3, W - hw - 3);
+        let y = Math.max(23 + f.hTop * kk, f.y + f.oy - rise);
+        const r = { x0: x - hw - 1, x1: x + hw + 1, y0: y - f.hTop * kk - 1, y1: y + f.hBot * kk + 1 };
+        for (let it = 0; it < 6; it++) {
+          let p = null;
+          for (const q of L) if (hits(r, q.r)) { p = q; break; }
+          if (!p) break;
+          const d = r.y1 - p.r.y0 + 0.5;
+          y -= d; r.y0 -= d; r.y1 -= d;
+        }
+        L.push({ f, x, y, a, pk, r });
+      }
+      // oldest first, so the newest link lands on top
+      for (let i = L.length - 1; i >= 0; i--) {
+        const e = L[i], f = e.f;
         if (f.kind === 'score') {
-          const tier = MULT[f.mult] != null ? MULT[f.mult] : f.mult > 8 ? 3 : 0;
-          const size = SCORE_SZ[tier] + (f.big ? 3 : 0);
-          const st = tier === 0 && !f.big ? (f.col === '#ffffff' ? SCORE_ST[0] : floatStyle(f.col)) : f.big ? ST.combo[2] : SCORE_ST[tier];
-          // combo links slam in oversized and settle (reads in any still frame); plain points pop up
-          const hot = tier > 0 || f.big;
-          const pk = hot ? 1 + (0.25 + 0.15 * tier) * (1 - outCubic(f.t / 0.22)) : 0.6 + 0.4 * outBack(f.t / 0.16, 2);
-          const nw = tw(f.num, size, st) * pk;
-          const tag = f.tag ? (f.big ? f.tag : `x${f.mult}`) : null;
-          const tsz = f.big ? 8 : size * 0.92;
-          const tst = f.big ? ST.gold : ST.combo[Math.max(1, Math.min(3, tier + 1))];
-          const tgw = tag && !f.big ? tw(tag, tsz, tst) * pk + 1 : 0;
-          const total = nw + tgw;
-          const x = clamp(f.x, total / 2 + 3, W - total / 2 - 3) - total / 2;
-          const shake = tier >= 3 && f.t < 0.5 ? Math.sin(f.t * 70) * 0.7 : 0;
-          if (f.big) y = Math.max(y, floor + size * 0.9);
-          T(c, f.num, x + shake, y, size, st, 'left', a, pk);
-          if (tag && !f.big) {
-            c.save(); c.translate(x + nw + 1 + (tgw - 1) / 2, y + size * 0.08); c.rotate(-0.12);
-            T(c, tag, 0, 0, tsz, tst, 'center', a, pk); c.restore();
+          const pk = e.pk, nw = f.nw * pk, tgw = f.tgw * pk, x = e.x - (nw + tgw) / 2, y = e.y;
+          const shake = f.tier >= 3 && f.t < 0.5 ? Math.sin(f.t * 70) * 0.7 : 0;
+          T(c, f.num, x + shake, y, f.size, f.st, 'left', e.a, pk);
+          if (f.tagStr && !f.big) {
+            c.save(); c.translate(x + nw + tgw / 2 + 0.75 * pk, y + f.size * 0.1); c.rotate(-0.14);
+            T(c, f.tagStr, 0, 0, f.tsz, f.tst, 'center', e.a, pk); c.restore();
           }
-          if (tag && f.big) T(c, tag, clamp(f.x, 30, W - 30), y - size * 0.95, tsz, tst, 'center', a, pk);
-          if (tier >= 2 && f.t < 0.35) sparkle(c, x + total + 2, y - size * 0.4, 3 + tier, 1 - f.t / 0.35, '#ffd98a');
+          if (f.tagStr && f.big) T(c, f.tagStr, e.x, y - f.size * 0.95, f.tsz, f.tst, 'center', e.a, pk);
+          if (f.tier >= 2 && f.t < 0.35) sparkle(c, x + nw + tgw + 2, y - f.size * 0.4, 3 + f.tier, 1 - f.t / 0.35, '#ffd98a');
         } else {
-          const size = f.big ? 11 : 9.5;
-          const st = floatStyle(f.col, f.big);
-          const pk = 0.45 + 0.55 * outBack(f.t / 0.16, 3.6);
-          const w = tw(f.str, size, st) * Math.max(1, pk);
-          const x = clamp(f.x, w / 2 + 3, W - w / 2 - 3);
-          y -= (f.t / f.life) * 2;
-          c.save(); c.translate(x, y); c.rotate(-0.1 * (1 - outCubic(f.t / 0.3)));
-          T(c, f.str, 0, 0, size, st, 'center', a, pk);
+          const pe = pillE(f.pw, f.ph, f.col);
+          c.save(); c.translate(e.x, e.y); c.rotate(-0.08 * (1 - outCubic(f.t / 0.3))); c.scale(e.pk, e.pk);
+          const a0 = c.globalAlpha; c.globalAlpha = a0 * e.a;
+          c.drawImage(pe.cv, -pe.w / 2, -pe.h / 2, pe.w, pe.h);
+          c.globalAlpha = a0;
+          T(c, f.str, 0, 0.3, f.size, f.st, 'center', e.a);
           c.restore();
         }
       }
     },
-
     // ---------------------------------------------------------------- HUD
     drawHUD(c) {
       const g = G.Game;
@@ -985,29 +1103,48 @@
         T(c, lt, W / 2, y + h + 5.5, 6, ST.bodyPink, 'center');
       }
     },
+    // "COMBO x2" plaque under the player's score plate: the multiplier punches in on every link,
+    // breathes while the chain window is open (draining bar) and runs hotter at x4 and x8.
     comboBadge(c, p, i) {
       const g = G.Game;
       if (!(p.combo > 1 && p.comboT > 0) || p.out) return;
       const mult = Math.min(8, Math.pow(2, p.combo - 1));
       const tier = mult >= 8 ? 3 : mult >= 4 ? 2 : 1;
       const since = g.t - trk.combo[i].t;
-      const punch = since >= 0 && since < 0.25 ? 1 + 0.45 * (1 - outCubic(since / 0.25)) : 1;
-      const a = clamp(p.comboT / 0.35, 0, 1);
-      const size = [0, 10, 12.5, 15][tier];
-      const st = ST.combo[tier];
+      const size = COMBO_SZ[tier], st = COMBO_ST[tier];
+      const wave = Math.sin(g.t * (9 + tier * 3));
+      const beat = 1 + (0.045 + 0.025 * tier) * (0.5 + 0.5 * wave);
+      let punch = since >= 0 && since < 0.3 ? 1 + (0.45 + 0.12 * tier) * (1 - outCubic(since / 0.3)) : 1;
+      punch = Math.min(punch, 34 / size / beat); // never grows up into the score plate
+      const a = clamp(p.comboT / 0.3, 0, 1);
       const right = i === 1;
-      const y = 22 + size * 0.5;
-      const jitter = tier >= 3 ? Math.sin(g.t * 47) * 0.5 : 0;
-      const x0 = right ? W - 6 : 6;
-      const lw = tw('COMBO', 6.5, ST.bodyGold);
-      if (!right) {
-        T(c, 'COMBO', x0, y + 0.5, 6.5, ST.bodyGold, 'left', a);
-        T(c, `x${mult}`, x0 + lw + 2 + jitter, y, size, st, 'left', a, punch);
-      } else {
-        const mw = T(c, `x${mult}`, x0 + jitter, y, size, st, 'right', a, punch);
-        T(c, 'COMBO', x0 - mw - 2, y + 0.5, 6.5, ST.bodyGold, 'right', a);
+      const ms = `x${mult}`;
+      const lw = tw('COMBO', 7.5, ST.comboLab), mw = tw('x8', size, st);
+      const pw = Math.ceil(lw + mw + 19), ph = 21, cy = 32, py = cy - ph / 2;
+      const px = right ? W - 4 - pw : 4;
+      const lx = right ? px + 12 : px + 7, mx = lx + lw + 3 + mw / 2;
+      const a0 = c.globalAlpha;
+      // heat halo behind the multiplier
+      const ge = comboGlowE(tier), gr = (size * 1.2 + 3 * tier) * beat * (0.85 + 0.15 * punch);
+      c.globalAlpha = a0 * a * (0.6 + 0.3 * wave);
+      c.drawImage(ge.cv, mx - gr, cy - gr, gr * 2, gr * 2);
+      c.globalAlpha = a0 * a;
+      blit(c, comboPlaqueE(pw, ph, tier, right), px - 4, py - 4);
+      // the chain window draining away
+      const fr = clamp(p.comboT / 1.8, 0, 1), bx = px + (right ? 12 : 6), bw = pw - 18;
+      c.fillStyle = 'rgba(6,2,10,0.85)'; c.fillRect(bx - 0.5, py + ph - 4.2, bw + 1, 2.4);
+      c.fillStyle = COMBO_HOT[tier]; c.fillRect(right ? bx + bw * (1 - fr) : bx, py + ph - 3.7, bw * fr, 1.4);
+      c.globalAlpha = a0;
+      T(c, 'COMBO', lx, cy + 0.8, 7.5, ST.comboLab, 'left', a);
+      const jit = tier >= 3 ? Math.sin(g.t * 47) * 0.6 : 0;
+      T(c, ms, mx + jit, cy - 0.3, size, st, 'center', a, punch * beat);
+      if (tier >= 2) {
+        for (let k = 0; k < tier + 1; k++) {
+          const ph2 = g.t * 4 + k * 2.1;
+          sparkle(c, mx + Math.cos(ph2 * 0.7 + k) * (mw * 0.7 + 3), cy + Math.sin(ph2) * 9, 2 + tier * 0.6, a * (0.45 + 0.45 * Math.sin(ph2 * 1.3)), k % 2 ? '#ffe9a0' : '#ff9a6a');
+        }
       }
-      if (tier >= 2 && since < 0.3) sparkle(c, right ? x0 - 2 : x0 + lw + 12 + size * 0.6, y - size * 0.5, 2.5 + tier, 1 - since / 0.3, '#ffcf6a');
+      if (since >= 0 && since < 0.3) sparkle(c, mx + mw * 0.6, cy - size * 0.45, 3 + tier, a * (1 - since / 0.3), '#fff3c4');
     },
     bonusPlate(c) {
       const g = G.Game;
