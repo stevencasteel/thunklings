@@ -129,14 +129,14 @@
   }
   // boss heat levels: 1 = phase II, 2 = phase III, 3 = death throes (white-hot)
   const HEAT = [null,
-    { cry: '#ff8a2a', lift: 'rgba(255,190,90,0.38)', iris: '#ff2a12', irisLift: 'rgba(255,80,40,0.25)', n: 3, glow: '255,110,40', core: '#ffc860' },
-    { cry: '#ff3a24', lift: 'rgba(255,150,70,0.48)', iris: '#ff1010', irisLift: 'rgba(255,60,40,0.35)', n: 6, glow: '255,60,40', core: '#ffd070' },
-    { cry: '#ffb040', lift: 'rgba(255,240,190,0.55)', iris: '#ff1010', irisLift: 'rgba(255,90,60,0.4)', n: 8, glow: '255,190,110', core: '#fff4c8' },
+    { cry: '#ff8a2a', lift: 'rgba(255,190,90,0.38)', iris: '#ff2a12', irisLift: 'rgba(255,80,40,0.25)', n: 4, glow: '255,110,40', core: '#ffc860' },
+    { cry: '#ff3c1c', lift: 'rgba(255,130,50,0.3)', iris: '#ff1010', irisLift: 'rgba(255,60,40,0.35)', n: 7, glow: '255,60,40', core: '#ffd070' },
+    { cry: '#ff6a28', lift: 'rgba(255,200,130,0.22)', iris: '#ff1010', irisLift: 'rgba(255,90,60,0.4)', n: 8, glow: '255,190,110', core: '#fff4c8' },
   ];
   // where glowing cracks may run on each painted boss frame: [u0, v0, u1, v1] fractions (facing right)
   const CRACK_BOX = {
-    walk1: [0.14, 0.38, 0.6, 0.74], walk2: [0.14, 0.38, 0.6, 0.74], walk3: [0.2, 0.38, 0.62, 0.74],
-    leap: [0.16, 0.36, 0.56, 0.72], spit: [0.16, 0.46, 0.56, 0.76], dazed: [0.16, 0.2, 0.8, 0.7], boss: [0.2, 0.35, 0.6, 0.75],
+    walk1: [0.12, 0.4, 0.62, 0.8], walk2: [0.12, 0.4, 0.62, 0.8], walk3: [0.2, 0.4, 0.64, 0.8],
+    leap: [0.12, 0.38, 0.62, 0.82], spit: [0.14, 0.46, 0.58, 0.82], dazed: [0.14, 0.22, 0.82, 0.72], boss: [0.2, 0.35, 0.6, 0.75],
   };
   const crackCache = new Map();
   // deterministic jagged crack polylines (fractions of the frame), each with a side branch
@@ -189,7 +189,7 @@
     const t = scratch(7, bw, bh);
     t.lineJoin = 'round'; t.lineCap = 'round';
     const paths = crackPaths(key, H.n);
-    for (const [lw, col] of [[1.7, '#2a0806'], [0.95, H.glow === '255,190,110' ? '#ffb050' : '#ff6a1a'], [0.42, H.core]]) {
+    for (const [lw, col] of [[2.3, '#2a0806'], [1.25, H.glow === '255,190,110' ? '#ffb050' : '#ff6a1a'], [0.55, H.core]]) {
       t.lineWidth = lw * s; t.strokeStyle = col;
       strokePaths(t, paths, bw, bh, 0, 0);
     }
@@ -333,6 +333,8 @@
     queued.add(id);
     for (const j of jobs) queue.push(j);
   }
+  // a QA reset starts a fresh scenario: drop pending background builds (they rebuild on demand)
+  G.on('qaReset', () => { queue.length = 0; queued.clear(); });
   function drainQueue() {
     const t0 = performance.now();
     while (queue.length && performance.now() - t0 < 0.8) queue.shift()();
@@ -360,8 +362,10 @@
     c.globalAlpha = pa; c.globalCompositeOperation = op;
   }
 
-  const TIER_TINT = [null, ['#ffd84a', 0.22], ['#ff8a2a', 0.36], ['#ff2a3a', 0.45]];
+  const TIER_TINT = [null, ['#ffd84a', 0.28], ['#ff8a2a', 0.36], ['#ff2a3a', 0.45]];
   const WHITE = ['#ffffff', 0.75];
+  const RED_HI = ['#ff2010', 0.7], RED_LO = ['#ff2a18', 0.46], WARM = ['#ffb080', 0.3], WAKE_T = 1.2;
+  const BACKLIT = { grub: 0.8, mole: 0.6, mini: 0.5 };
   // drawn height in logical px
   const SPEC = { grub: 13, quill: 16, sting: 15, mole: 15, rime: 14, bat: 13, blob: 17, mini: 10 };
   const PLAYER_H = 21, BOSS_H = 58;
@@ -410,7 +414,7 @@
   // Painted plate pushed back (softened, ~35% desaturated, darkened most at the bright crystal
   // ceiling) and mirror-padded by M px on every side, pre-composited once per display scale.
   // A red-violet variant is cross-faded in for the boss wave.
-  let bgCache = null, bossCache = null;
+  let bgCache = null;
   function buildBg(s) {
     const im = IMG.bg, m = M * s, cw = (W + 2 * M) * s, ch = (H + 2 * M) * s;
     const kx = im.width / W, ky = im.height / H;
@@ -444,46 +448,84 @@
     g.fillStyle = grd; g.fillRect(0, 0, cw, ch);
     return { s, cv, raw };
   }
-  function buildBossBg(base) {
-    const { s, cv: src } = base, cw = src.width, ch = src.height;
-    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
-    const g = cv.getContext('2d');
-    g.drawImage(src, 0, 0);
-    // red-violet cast and a heavier dusk
-    g.globalCompositeOperation = 'multiply'; g.fillStyle = 'rgb(196,112,150)'; g.fillRect(0, 0, cw, ch);
-    // crystal accents: the ceiling crystals run hot
-    g.globalCompositeOperation = 'overlay';
-    const top = g.createLinearGradient(0, 0, 0, ch * 0.45);
-    top.addColorStop(0, 'rgba(255,60,90,0.55)'); top.addColorStop(1, 'rgba(255,60,90,0)');
-    g.fillStyle = top; g.fillRect(0, 0, cw, ch * 0.45);
-    g.globalCompositeOperation = 'source-over';
-    const dk = g.createLinearGradient(0, 0, 0, ch);
-    dk.addColorStop(0, 'rgba(14,0,12,0.18)'); dk.addColorStop(0.5, 'rgba(14,0,12,0.08)'); dk.addColorStop(1, 'rgba(30,0,10,0.2)');
-    g.fillStyle = dk; g.fillRect(0, 0, cw, ch);
-    // embers glowing up from the arena floor
-    g.globalCompositeOperation = 'lighter';
-    const fl = g.createRadialGradient(cw / 2, ch * 1.02, 0, cw / 2, ch * 1.02, cw * 0.55);
-    fl.addColorStop(0, 'rgba(255,50,60,0.34)'); fl.addColorStop(0.5, 'rgba(255,40,60,0.12)'); fl.addColorStop(1, 'rgba(255,40,60,0)');
-    g.save(); g.translate(cw / 2, ch * 1.02); g.scale(1, 0.32); g.translate(-cw / 2, -ch * 1.02);
-    g.fillStyle = fl; g.fillRect(0, 0, cw, ch * 3.2); g.restore();
-    return { s, cv };
+  // per boss phase: the dusk deepens, the ceiling crystals run hotter, the floor glows like a forge
+  const BOSS_BG = [null,
+    { mul: 'rgb(196,112,150)', top: 'rgba(255,60,90,0.55)', fl: 0.34, dk: [0.18, 0.08, 0.2] },
+    { mul: 'rgb(186,96,124)', top: 'rgba(255,80,60,0.78)', fl: 0.5, dk: [0.24, 0.1, 0.18] },
+    { mul: 'rgb(176,80,100)', top: 'rgba(255,110,40,0.95)', fl: 0.66, dk: [0.3, 0.12, 0.14] },
+  ];
+  // built in three steps so the hotter phases can be prepared one slice per frame (no hitch)
+  function bossBgSteps(base, ph) {
+    const { s, cv: src } = base, cw = src.width, ch = src.height, P = BOSS_BG[ph];
+    const e = { s, cv: null, steps: 0 };
+    let g = null;
+    const steps = [
+      () => {
+        e.cv = document.createElement('canvas'); e.cv.width = cw; e.cv.height = ch;
+        g = e.cv.getContext('2d');
+        g.drawImage(src, 0, 0);
+        // red-violet cast and a heavier dusk
+        g.globalCompositeOperation = 'multiply'; g.fillStyle = P.mul; g.fillRect(0, 0, cw, ch);
+      },
+      () => {
+        // crystal accents: the ceiling crystals run hot
+        g.globalCompositeOperation = 'overlay';
+        const top = g.createLinearGradient(0, 0, 0, ch * 0.45);
+        top.addColorStop(0, P.top); top.addColorStop(1, 'rgba(255,60,90,0)');
+        g.fillStyle = top; g.fillRect(0, 0, cw, ch * 0.45);
+        g.globalCompositeOperation = 'source-over';
+        const dk = g.createLinearGradient(0, 0, 0, ch);
+        dk.addColorStop(0, `rgba(14,0,12,${P.dk[0]})`); dk.addColorStop(0.5, `rgba(14,0,12,${P.dk[1]})`); dk.addColorStop(1, `rgba(30,0,10,${P.dk[2]})`);
+        g.fillStyle = dk; g.fillRect(0, 0, cw, ch);
+      },
+      () => {
+        // embers glowing up from the arena floor
+        g.globalCompositeOperation = 'lighter';
+        const fl = g.createRadialGradient(cw / 2, ch * 1.02, 0, cw / 2, ch * 1.02, cw * 0.55);
+        fl.addColorStop(0, `rgba(255,${50 + 20 * (ph - 1)},60,${P.fl})`); fl.addColorStop(0.5, `rgba(255,40,60,${P.fl * 0.36})`); fl.addColorStop(1, 'rgba(255,40,60,0)');
+        g.save(); g.translate(cw / 2, ch * 1.02); g.scale(1, 0.32 + 0.06 * (ph - 1)); g.translate(-cw / 2, -ch * 1.02);
+        g.fillStyle = fl; g.fillRect(0, 0, cw, ch * 3.2); g.restore();
+        if (ph >= 2) {
+          // a molten seam glowing along the back of the arena floor
+          const ly = (M + G.FLOOR_Y - 6) * s, lh = 10 * s;
+          const lv = g.createLinearGradient(0, ly - lh, 0, ly + lh);
+          lv.addColorStop(0, 'rgba(255,80,40,0)'); lv.addColorStop(0.6, `rgba(255,${ph >= 3 ? 110 : 80},40,${0.16 * (ph - 1)})`); lv.addColorStop(1, 'rgba(255,80,40,0)');
+          g.fillStyle = lv; g.fillRect(0, ly - lh, cw, lh * 2);
+        }
+        g.globalCompositeOperation = 'source-over';
+      },
+    ];
+    e.next = () => { if (e.steps < steps.length) steps[e.steps++](); return e.steps >= steps.length; };
+    return e;
   }
-  A.drawBackground = function (c, fallback, mood = 0) {
+  let bossBgs = [], bgPh = 0, bgPrevPh = 0, bgFadeAt = -99;
+  const bossBgEntry = (ph) => bossBgs[ph] || (bossBgs[ph] = bossBgSteps(bgCache, ph));
+  const bossBg = (ph) => { const e = bossBgEntry(ph); while (!e.next()); return e; };
+  A.drawBackground = function (c, fallback, mood = 0, phase = 1) {
     warm();
     drainQueue();
     if (!IMG.bg) return c.drawImage(fallback, -M, -M, W + 2 * M, H + 2 * M);
     const s = sc();
-    if (!bgCache || bgCache.s !== s) { bgCache = buildBg(s); bossCache = null; }
+    if (!bgCache || bgCache.s !== s) { bgCache = buildBg(s); bossBgs = []; }
     const q = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low'; // 1:1 blits
     if (mood < 1) c.drawImage(bgCache.cv, -M, -M, W + 2 * M, H + 2 * M);
     if (mood > 0) {
-      if (!bossCache) bossCache = buildBossBg(bgCache);
-      const pa = c.globalAlpha; c.globalAlpha = pa * Math.min(1, mood);
-      c.drawImage(bossCache.cv, -M, -M, W + 2 * M, H + 2 * M);
+      const ph = Math.max(1, Math.min(3, phase | 0 || 1)), now = G.Game ? G.Game.t : 0;
+      if (!bgPh) {
+        bgPh = ph; bgPrevPh = 0;
+        // build the hotter phases in the background while the boss makes its entrance
+        for (let p = 1; p <= 3; p++) if (p !== ph) for (let i = 0; i < 3; i++) queue.push(() => { if (bgCache) bossBgEntry(p).next(); });
+      } else if (ph !== bgPh) { bgPrevPh = bgPh; bgPh = ph; bgFadeAt = now; }
+      const fade = bgPrevPh ? clamp01((now - bgFadeAt) / 1.2) : 1;
+      const pa = c.globalAlpha, m = Math.min(1, mood);
+      if (fade < 1) { c.globalAlpha = pa * m; c.drawImage(bossBg(bgPrevPh).cv, -M, -M, W + 2 * M, H + 2 * M); }
+      c.globalAlpha = pa * m * fade;
+      c.drawImage(bossBg(bgPh).cv, -M, -M, W + 2 * M, H + 2 * M);
       c.globalAlpha = pa;
-    }
+    } else bgPh = 0;
     c.imageSmoothingQuality = q;
   };
+  G.on('qaReset', () => { bgPh = 0; bgPrevPh = 0; });
 
   // ------------------------------------------------------------- ledges & floor
   const basePlatform = A.platform;
@@ -679,7 +721,9 @@
     const ti = Math.min(3, (e.tier || 0) + (e.angry ? 1 : 0) + (e.frenzy ? 1 : 0));
     const dz = dazed ? Math.max(0, e.dazeT || 0) : 9;
     const urg = dazed ? clamp01(1 - dz / 1.6) : 0; // wake-up warning ramps over the last 1.6 s
-    const white = (e.flash > 0 && Math.floor(t * 30) % 2 === 0) || (dazed && dz < 1.6 && Math.floor(t * (9 + 12 * urg)) % 2 === 0);
+    // about to wake (last 1.2 s): the whole critter throbs RED and shakes, never a neutral frame
+    const waking = dazed && dz < WAKE_T, wk = waking ? clamp01(1 - dz / WAKE_T) : 0;
+    const hit = e.flash > 0 && Math.floor(t * 30) % 2 === 0;
     // pick an animation frame if this creature has frames
     let akey = key, hang = false, framed = false;
     const fast = 1 + 0.28 * ti;
@@ -693,21 +737,27 @@
       if (name) { akey = `${key}_${name}`; framed = true; hang = name === 'hang'; }
     }
     const dh = enemyDH(e.type, key, akey, framed), dw = dh * IMG[akey].width / IMG[akey].height;
-    const tt = white ? WHITE : TIER_TINT[ti];
+    let tt = TIER_TINT[ti];
+    if (hit) tt = WHITE;
+    else if (waking) tt = Math.floor(t * (8 + 10 * wk)) % 2 === 0 ? RED_HI : RED_LO;
+    else if (dazed && dz < 1.6 && Math.floor(t * 9) % 2 === 0) tt = WARM;
     const v = tt ? variant(akey, dh, tt[0], tt[1]) : variant(akey, dh);
-    // glowing aura: angry / frenzied / tier >= 2 critters read as dangerous at a glance
+    // glowing aura: angry / frenzied / tier >= 1 critters read as dangerous at a glance
     let auraRgb = null, auraA = 0, shakeArm = 0;
     if (!kicked) {
       if (e.frenzy) { auraRgb = '255,40,40'; auraA = 0.8 + 0.2 * Math.sin(t * 20); }
       else if (e.angry) { auraRgb = '255,80,50'; auraA = 0.62 + 0.2 * Math.sin(t * 11); }
       else if ((e.tier || 0) >= 3) { auraRgb = '255,50,80'; auraA = 0.6 + 0.2 * Math.sin(t * 9); }
       else if ((e.tier || 0) >= 2) { auraRgb = '255,150,50'; auraA = 0.7 + 0.2 * Math.sin(t * 6); }
+      else if ((e.tier || 0) >= 1) { auraRgb = '255,224,70'; auraA = 0.62 + 0.18 * Math.sin(t * 5); }
       if (dazed) auraA *= 0.4;
+      if (waking) { auraRgb = '255,40,30'; auraA = 0.7 + 0.3 * Math.abs(Math.sin(t * 16)); }
       // danglers: armed (about to drop) or diving -> hot red outline as a dive-bomb warning
-      if (e.type === 'bat' && (e.state === 'swoop' || (e.state === 'perch' && e.cool != null && e.cool < 0.7))) {
-        const arm = e.state === 'swoop' ? 1 : clamp01(1 - e.cool / 0.7);
-        auraRgb = '255,50,50'; auraA = Math.max(auraA, (0.45 + 0.4 * Math.abs(Math.sin(t * 14))) * arm);
-        if (e.state === 'perch') shakeArm = Math.sin(t * 55) * 0.6 * arm;
+      const armed = e.type === 'bat' && (e.state === 'swoop' || (e.state === 'perch' && ((e.aim && e.aim.armed) || (e.cool != null && e.cool < 1))));
+      if (armed) {
+        const arm = e.state === 'swoop' ? 1 : e.aim && e.aim.k != null ? Math.max(0.35, e.aim.k) : clamp01(1.15 - e.cool);
+        auraRgb = '255,50,50'; auraA = Math.max(auraA, (0.5 + 0.4 * Math.abs(Math.sin(t * 14))) * arm);
+        if (e.state === 'perch') shakeArm = Math.sin(t * 55) * 0.7 * arm;
       }
     }
     if (framed && (tt || auraRgb) && !kicked && !dazed) {
@@ -720,10 +770,11 @@
       prefetch(e.type + '|' + (tt ? tt[0] : '') + '|' + auraRgb, jobs);
     }
     const dazedFrame = framed && akey.endsWith('_dazed');
-    let shakeX = shakeArm + (dazed && dz < 1.6 ? Math.sin(t * 60) * (0.5 + 0.9 * urg) : 0);
+    let shakeX = shakeArm + (dazed && dz < 1.6 ? Math.sin(t * 60) * (waking ? 1.1 + 0.9 * wk : 0.5 + 0.9 * urg) : 0);
     if (e.frenzy && !dazed && !kicked) shakeX += Math.sin(t * 53) * 0.7;
+    const hop = waking ? -Math.abs(Math.sin(t * 23)) * (0.4 + 0.8 * wk) : 0;
     c.save();
-    c.translate(e.x + e.w / 2 + shakeX, e.y + e.h);
+    c.translate(e.x + e.w / 2 + shakeX, e.y + e.h + hop);
     if (kicked) { c.translate(0, -dh / 2); c.rotate(e.rot); c.translate(0, dh / 2); }
     if (e.state === 'emerge') c.globalAlpha = Math.min(1, 0.55 + e.t * 1.5);
     const upside = ((dazed && e.type !== 'bat') || e.state === 'perch') && !dazedFrame && !hang;
@@ -738,6 +789,8 @@
     c.scale(sx, sy);
     const x0 = -dw / 2, y0 = hang ? -e.h : -dh + (e.type === 'bat' ? 2 : 1); // bats hang from the ledge underside
     if (auraRgb) drawAura(c, aura(akey, dh, auraRgb), x0, y0, auraA);
+    // a pale back-light rim on the earthy critters so they never melt into the mossy ledges
+    if (BACKLIT[e.type] && !kicked) { const pa = c.globalAlpha; c.globalAlpha = pa * BACKLIT[e.type]; drawV(c, edge(akey, dh, '228,220,255', 0.5), x0, y0); c.globalAlpha = pa; }
     drawV(c, v, x0, y0);
     c.restore();
     if (dazed) {
@@ -871,19 +924,23 @@
     let auraRgb = null, auraA = 0;
     if (windup) { auraRgb = '255,90,40'; auraA = 0.35 + 0.65 * we * (0.75 + 0.25 * Math.sin(t * 40)); }
     else if (dazed) { auraRgb = '255,215,110'; auraA = 0.45 + 0.25 * Math.sin(t * 7); }
-    else if (dying) { auraRgb = '255,255,255'; auraA = 0.5 + 0.5 * koA; }
+    else if (dying) { auraRgb = '255,255,255'; auraA = 0.3 + 0.35 * koA; }
     else if (pi >= 1) { auraRgb = pi >= 2 ? '255,40,60' : '255,110,40'; auraA = (pi >= 2 ? 0.75 : 0.62) + 0.25 * Math.sin(t * (pi >= 2 ? 9 : 6)); }
     if (bframed) {
+      // this phase's frames first, then the next phase's (so a phase change never hitches)
       const lv = bossHeat(b);
-      prefetch('boss|' + lv, [].concat(...ANIM.boss.map((f) => {
-        const k = 'boss_' + f, h = bossDH(k, true), T = PHASE_TINT[Math.min(3, lv)];
-        const jobs = [() => variant(k, h, '#ffffff', 0.7)];
-        if (lv && lv < 3 && T) jobs.push(() => variant(k, h, T[0], T[1], lv));
-        if (lv && lv < 3) jobs.push(() => heatGlow(k, h, lv));
-        if (lv === 1) jobs.push(() => aura(k, h, '255,110,40'));
-        if (lv === 2) jobs.push(() => aura(k, h, '255,40,60'));
+      const heatJobs = (L) => [].concat(...ANIM.boss.map((f) => {
+        const k = 'boss_' + f, h = bossDH(k, true), T = PHASE_TINT[L];
+        const jobs = [];
+        if (L && L < 3 && T) jobs.push(() => variant(k, h, T[0], T[1], L));
+        if (L && L < 3) jobs.push(() => heatGlow(k, h, L));
+        if (L === 1) jobs.push(() => aura(k, h, '255,110,40'));
+        if (L === 2) jobs.push(() => aura(k, h, '255,40,60'));
         return jobs;
-      })).concat([() => aura('boss_walk1', bossDH('boss_walk1', true), '255,90,40'), () => aura('boss_dazed', bossDH('boss_dazed', true), '255,215,110')]));
+      }));
+      prefetch('boss', ANIM.boss.map((f) => () => variant('boss_' + f, bossDH('boss_' + f, true), '#ffffff', 0.7))
+        .concat([() => aura('boss_walk1', bossDH('boss_walk1', true), '255,90,40'), () => aura('boss_dazed', bossDH('boss_dazed', true), '255,215,110')]));
+      if (lv < 3) prefetch('boss|' + lv, heatJobs(lv).concat(lv < 2 ? heatJobs(lv + 1) : []));
     }
     const y0 = -dh + (dazed || dying ? 3 : 2);
     const x0 = -dw / 2;
@@ -916,9 +973,10 @@
     // knockout: a pulsing white hit-flash outline so the whole silhouette reads through the blast
     if (dying && bframed) drawAura(c, edge(bkey, dh, '255,255,255', 1.1), x0, y0, Math.min(1, koA));
     drawV(c, v, x0, y0);
-    if (bframed && !fl && heat > 0 && heat < 3 && keyFilters()) {
+    if (bframed && !fl && heat > 0 && keyFilters()) {
       // escalation light: hot spines, burning eyes and magma cracks breathe with the phase
-      drawAura(c, heatGlow(bkey, dh, heat), x0, y0, (heat >= 2 ? 0.75 : 0.6) + 0.35 * Math.sin(t * (heat >= 2 ? 9 : 5.5)));
+      const ha = heat >= 3 ? 0.3 + 0.3 * koA : (heat >= 2 ? 0.75 : 0.6) + 0.35 * Math.sin(t * (heat >= 2 ? 9 : 5.5));
+      drawAura(c, heatGlow(bkey, dh, heat), x0, y0, ha);
     }
     if (bframed && !fl) {
       // phase escalation: crystals run hotter, eyes burn red
@@ -943,8 +1001,7 @@
       // death throes: the cracks blaze white-hot and the spines flare
       if (dying) {
         const k = clamp01(b.t / 2.6);
-        if (CRYSTALS[nm]) { const [cx, cy] = P(CRYSTALS[nm][0], CRYSTALS[nm][1]); A.drawGlow(c, cx, cy, dw * 0.42, '255,200,120', 0.35 + 0.25 * koA, dh * 0.22); }
-        A.drawGlow(c, x0 + dw * 0.48, y0 + dh * 0.45, dw * 0.38, '255,170,90', (0.18 + 0.2 * k) * koA, dh * 0.3);
+        if (CRYSTALS[nm]) { const [cx, cy] = P(CRYSTALS[nm][0], CRYSTALS[nm][1]); A.drawGlow(c, cx, cy, dw * 0.4, '255,170,90', (0.25 + 0.2 * k) * koA, dh * 0.2); }
       }
       // flipped: glowing, pulsing target on the exposed belly
       if (dazed) {

@@ -427,6 +427,221 @@
   };
   A.burrowMouth = function (x, y, flip) { return { x: flip ? x - 22.5 : x + 22.5, y: y - 10, rx: 5.5, ry: 8.5 }; };
 
+  // Spawn tell drawn over the burrow log for the whole lead-in and emerge: a thick pulsing ring
+  // around the mouth plus a bold "!" badge above the log (k: 0..1 strength, hot: recycled/angrier).
+  A.spawnBadge = function (c, x, y, flip, k, t, hot) {
+    if (k <= 0.02) return;
+    const m = A.burrowMouth(x, y, flip);
+    const a = Math.min(1, k * 3.5), beat = 0.5 + 0.5 * Math.sin(t * 11);
+    const col = hot ? '#ff6a3a' : '#ffd040';
+    c.save();
+    c.globalAlpha = a;
+    // ring: dark-backed thick stroke that breathes, plus a ping expanding out of it
+    const r = 11 + 2.2 * beat;
+    c.lineWidth = 3.8; c.strokeStyle = 'rgba(28,8,12,0.75)';
+    c.beginPath(); c.arc(m.x, m.y, r, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = 2.1; c.strokeStyle = col;
+    c.beginPath(); c.arc(m.x, m.y, r, 0, Math.PI * 2); c.stroke();
+    const ph = (t * 1.6) % 1;
+    c.globalAlpha = a * (1 - ph) * 0.8; c.lineWidth = 1.4;
+    c.beginPath(); c.arc(m.x, m.y, r + 2 + ph * 12, 0, Math.PI * 2); c.stroke();
+    // "!" badge above the log, popping in with a little overshoot and bobbing
+    const pu = Math.min(1, k * 4) - 1, pop = 1 + 2.7 * pu * pu * pu + 1.7 * pu * pu; // ease-out-back
+    const bx = m.x + (flip ? 3 : -3), by = y - 37 + Math.sin(t * 7) * 1.2;
+    const s = pop * (1 + 0.08 * beat);
+    c.globalAlpha = a;
+    c.translate(bx, by); c.scale(s, s);
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    c.beginPath();
+    c.arc(0, 0, 7, Math.PI * 0.62, Math.PI * 2.38);
+    c.lineTo(0, 10.5); c.closePath();
+    c.lineWidth = 3; c.strokeStyle = '#1c0b14'; c.stroke();
+    c.fillStyle = col; c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.45)'; c.beginPath(); c.ellipse(-2.4, -3.2, 2.6, 1.5, -0.5, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#1c0b14';
+    c.beginPath(); c.moveTo(-1.5, -4.6); c.lineTo(1.5, -4.6); c.lineTo(0.8, 1.2); c.lineTo(-0.8, 1.2); c.closePath(); c.fill();
+    c.beginPath(); c.arc(0, 3.6, 1.35, 0, Math.PI * 2); c.fill();
+    c.restore();
+  };
+
+  // Dangler dive warning: red dashed drop-line from the perched bat to where it will strike,
+  // and a small target reticle there (k: 0..1 as the dive nears; locked: aimed at a player)
+  A.diveWarn = function (c, x0, y0, x1, y1, k, locked, t) {
+    if (k <= 0.02) return;
+    const beat = 0.5 + 0.5 * Math.sin(t * (10 + 10 * k));
+    const a = Math.min(1, 0.35 + 0.65 * k);
+    c.save();
+    c.lineCap = 'round';
+    c.setLineDash([3.2, 2.6]); c.lineDashOffset = -t * 26;
+    c.globalAlpha = a * 0.7; c.lineWidth = 2.4; c.strokeStyle = '#2a0608';
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    c.globalAlpha = a; c.lineWidth = 1.2; c.strokeStyle = locked ? '#ff3a2a' : '#ff5a3a';
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    c.setLineDash([]);
+    const r = 5.5 + 1.5 * (1 - k) + beat * 0.8, ry = locked ? r : r * 0.42;
+    A.drawGlow(c, x1, y1, r + 6, '255,50,40', (0.25 + 0.35 * beat) * a, locked ? r + 6 : ry + 4);
+    for (const [lw, col] of [[2.6, '#2a0608'], [1.3, '#ff3a2a']]) {
+      c.lineWidth = lw; c.strokeStyle = col;
+      c.beginPath(); c.ellipse(x1, y1, r, ry, 0, 0, Math.PI * 2); c.stroke();
+      c.beginPath();
+      for (const sd of [-1, 1]) { c.moveTo(x1 + sd * (r - 2), y1); c.lineTo(x1 + sd * (r + 3), y1); }
+      if (locked) for (const sd of [-1, 1]) { c.moveTo(x1, y1 + sd * (r - 2)); c.lineTo(x1, y1 + sd * (r + 3)); }
+      c.stroke();
+    }
+    c.fillStyle = '#ffd0c0'; c.beginPath(); c.arc(x1, y1, 0.9, 0, Math.PI * 2); c.fill();
+    c.restore();
+  };
+
+  // Co-op marker above each hero: a team-coloured down chevron with one or two dots (P1 / P2),
+  // shapes rather than digits so it never reads as part of a score floater
+  A.playerTag = function (c, x, y, idx, rgb, t) {
+    const yy = y + Math.sin(t * 4 + idx * 1.7) * 0.7;
+    c.save();
+    c.translate(x, yy);
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    const chev = () => { c.beginPath(); c.moveTo(-4, -3.6); c.lineTo(0, 0); c.lineTo(4, -3.6); };
+    chev(); c.lineWidth = 4; c.strokeStyle = '#1c0b14'; c.stroke();
+    chev(); c.lineWidth = 2; c.strokeStyle = `rgb(${rgb})`; c.stroke();
+    const dots = idx ? [-2.1, 2.1] : [0];
+    for (const dx of dots) {
+      c.beginPath(); c.arc(dx, -6.6, 1.75, 0, Math.PI * 2);
+      c.lineWidth = 1.2; c.strokeStyle = '#1c0b14'; c.stroke();
+      c.fillStyle = `rgb(${rgb})`; c.fill();
+    }
+    c.restore();
+  };
+
+  // ---------------------------------------------------------- boss-arena stalactites
+  // A cached procedural rock spike (outlined + rim-lit like the painted actors), 18x30 logical
+  // with its tip at the bottom centre. Built once per display scale.
+  const SPIKE_W = 18, SPIKE_H = 30;
+  let spikeCv = null, spikeS = 0;
+  function spikeSprite() {
+    const s = dispScale();
+    if (spikeCv && spikeS === s) return spikeCv;
+    spikeS = s;
+    const pad = 3, cv = mkCanvas((SPIKE_W + pad * 2) * s, (SPIKE_H + pad * 2) * s), g = cv.getContext('2d');
+    g.scale(s, s); g.translate(pad, pad);
+    const pts = [[0, 1.5], [2.5, -0.5], [5, 1], [7.5, -1], [10, 0.6], [12.5, -0.8], [15.5, 0.8], [18, -0.2], [17, 4], [14.5, 7], [15, 11], [12.5, 15], [12, 20], [10.4, 24], [9, 30], [7.6, 25], [5.6, 21], [5.8, 16], [3.4, 11], [3.6, 6], [1, 3]];
+    const path = () => { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (const p of pts) g.lineTo(p[0], p[1]); g.closePath(); };
+    path();
+    g.lineJoin = 'round'; g.lineWidth = 2; g.strokeStyle = '#12061a'; g.stroke();
+    const gr = g.createLinearGradient(0, 0, SPIKE_W, 0);
+    gr.addColorStop(0, '#8d7a98'); gr.addColorStop(0.45, '#5c4a68'); gr.addColorStop(1, '#2e2238');
+    g.fillStyle = gr; g.fill();
+    g.save(); path(); g.clip();
+    // facets: lit left planes, shadowed right planes, strata bands
+    g.fillStyle = 'rgba(255,240,255,0.22)';
+    g.beginPath(); g.moveTo(1, 3); g.lineTo(6, 1); g.lineTo(8, 14); g.lineTo(9, 30); g.lineTo(5.6, 21); g.lineTo(3.4, 11); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(10,0,20,0.35)';
+    g.beginPath(); g.moveTo(12, 0); g.lineTo(18, 0); g.lineTo(15, 11); g.lineTo(12, 20); g.lineTo(9, 30); g.lineTo(10.5, 14); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(20,6,30,0.55)'; g.lineWidth = 0.7;
+    for (const [y, w] of [[5, 15], [12, 10], [19, 6]]) { g.beginPath(); g.moveTo(9 - w / 2, y); g.lineTo(9 + w / 2, y + 1.2); g.stroke(); }
+    // embedded crystal shards glinting near the root
+    for (const [x, y, w, h, col] of [[4, 1, 3, 6, '#ff6a8a'], [10.5, 2, 2.5, 5, '#ffb0c8'], [7, 8, 2, 4, '#ff8aa8']]) {
+      g.fillStyle = col; g.beginPath(); g.moveTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w / 2, y + h); g.closePath(); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(x + 0.4, y + 0.3, 0.7, h * 0.45);
+    }
+    g.restore();
+    // rim light down the left edge
+    g.strokeStyle = 'rgba(255,236,250,0.55)'; g.lineWidth = 0.8;
+    g.beginPath(); g.moveTo(1.4, 3.4); g.lineTo(3.8, 6.2); g.lineTo(3.7, 11); g.lineTo(6.1, 16); g.lineTo(5.9, 21); g.lineTo(7.8, 25); g.stroke();
+    spikeCv = cv;
+    return cv;
+  }
+  A.spikeSprite = spikeSprite;
+  // falling stalactite (drop: {x, y, w, h, vy, state, t, warnDur})
+  A.drop = function (c, d, t) {
+    const cx = d.x + d.w / 2, tip = d.y + d.h;
+    let ox = 0, sx = 1, sy = 1;
+    const warn = d.state === 'warn';
+    const k = warn ? Math.min(1, d.t / (d.warnDur || 0.8)) : 1;
+    if (warn) ox = Math.sin(t * 56 + d.x) * (0.25 + 1.3 * k * k);
+    else { const v = Math.min(1, (d.vy || 0) / 520); sy = 1 + 0.32 * v; sx = 1 - 0.12 * v; }
+    // motion streaks above a falling spike
+    if (!warn && d.vy > 60) {
+      const v = Math.min(1, d.vy / 520);
+      c.save(); c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+      for (const [dx, l, lw] of [[-5, 1, 1.4], [0, 1.3, 2], [5, 0.9, 1.4]]) {
+        c.globalAlpha = 0.25 + 0.35 * v; c.lineWidth = lw; c.strokeStyle = '#ffd8c8';
+        const y0 = tip - SPIKE_H * sy - 2;
+        c.beginPath(); c.moveTo(cx + dx, y0); c.lineTo(cx + dx, y0 - (10 + 26 * v) * l); c.stroke();
+      }
+      c.restore();
+    }
+    const im = spikeSprite(), pad = 3;
+    c.save();
+    c.translate(cx + ox, tip);
+    c.scale(sx, sy);
+    // hazard glow: builds while it hangs, steady red while it falls
+    A.drawGlow(c, 0, -SPIKE_H * 0.4, 16, '255,60,60', warn ? (0.2 + 0.45 * k) * (0.6 + 0.4 * Math.sin(t * 22)) : 0.55, 22);
+    const q = c.imageSmoothingQuality; c.imageSmoothingQuality = 'low';
+    c.drawImage(im, -SPIKE_W / 2 - pad, -SPIKE_H - pad, SPIKE_W + pad * 2, SPIKE_H + pad * 2);
+    c.imageSmoothingQuality = q;
+    c.restore();
+    if (warn) {
+      // crack glint where it is tearing loose from the ceiling, with grit trickling down
+      const by = tip - SPIKE_H + 2;
+      c.save();
+      c.lineCap = 'round';
+      c.globalAlpha = 0.5 + 0.5 * k;
+      for (const [lw, col] of [[1.6, '#1c0b14'], [0.7, '#ffd8a0']]) {
+        c.lineWidth = lw; c.strokeStyle = col; c.beginPath();
+        c.moveTo(cx - 9, by - 1); c.lineTo(cx - 13, by - 3); c.lineTo(cx - 17, by - 2);
+        c.moveTo(cx + 9, by - 1); c.lineTo(cx + 12, by + 1); c.lineTo(cx + 16, by);
+        c.moveTo(cx - 4, by - 1); c.lineTo(cx - 6, by - 5);
+        c.stroke();
+      }
+      const gl = 0.5 + 0.5 * Math.sin(t * 13 + d.x);
+      A.drawGlow(c, cx + 7, by - 1, 6 + 3 * gl, '255,230,190', 0.6 * gl + 0.3 * k);
+      const st = A.starSprite('#fff4d0'), sz = 4 + 3 * gl;
+      c.drawImage(st, cx + 7 - sz / 2, by - 1 - sz / 2, sz, sz);
+      c.fillStyle = '#d8c8d8';
+      for (let i = 0; i < 3; i++) {
+        const ph = (t * 1.8 + i * 0.37 + d.x * 0.01) % 1;
+        c.globalAlpha = (1 - ph) * (0.4 + 0.5 * k);
+        c.fillRect(cx - 4 + i * 4 + Math.sin(i * 7) * 1.5, by + 4 + ph * 22, 0.9, 1.4);
+      }
+      c.restore();
+    }
+  };
+  // ground warning where a stalactite will land: a pulsing red reticle on the ledge top it will
+  // hit plus a dashed fall column (tightens and brightens as impact nears)
+  A.dropTell = function (c, d, t) {
+    const cx = d.x + d.w / 2, gy = d.groundY != null ? d.groundY : G.FLOOR_Y, tip = d.y + d.h;
+    const warn = d.state === 'warn';
+    const k = warn ? 0.35 + 0.4 * Math.min(1, d.t / (d.warnDur || 0.8)) : 0.75 + 0.25 * Math.min(1, Math.max(0, (tip - 32) / Math.max(1, gy - 32)));
+    const beat = 0.5 + 0.5 * Math.sin(t * (12 + 16 * k));
+    const hw = 9.5;
+    c.save();
+    // fall column
+    if (gy - tip > 6) {
+      c.lineCap = 'round'; c.setLineDash([2.6, 3]); c.lineDashOffset = -t * 30;
+      c.globalAlpha = 0.3 + 0.35 * k; c.lineWidth = 1; c.strokeStyle = '#ff5a4a';
+      c.beginPath(); c.moveTo(cx, tip + 3); c.lineTo(cx, gy - 4); c.stroke();
+      c.setLineDash([]);
+    }
+    c.globalAlpha = 1;
+    A.drawGlow(c, cx, gy - 5, hw * 1.3, '255,50,40', 0.2 + 0.3 * k + 0.15 * beat, 9);
+    c.globalCompositeOperation = 'lighter';
+    c.fillStyle = `rgba(255,50,30,${0.12 + 0.2 * k + 0.1 * beat})`;
+    c.beginPath(); c.ellipse(cx, gy, hw, 2.8, 0, 0, Math.PI * 2); c.fill();
+    c.globalCompositeOperation = 'source-over';
+    for (const [lw, col] of [[2.8, 'rgba(42,6,8,0.85)'], [1.4, `rgba(255,${Math.round(90 - 50 * beat)},50,1)`]]) {
+      c.lineWidth = lw; c.strokeStyle = col;
+      c.beginPath(); c.ellipse(cx, gy, hw, 2.8, 0, 0, Math.PI * 2); c.stroke();
+      const ir = hw * (0.75 - 0.4 * k);
+      c.beginPath(); c.ellipse(cx, gy, ir, ir * 0.3, 0, 0, Math.PI * 2); c.stroke();
+    }
+    // down chevron hovering over the spot
+    const yy = gy - 9 - beat * 2.5;
+    for (const [lw, col] of [[2.8, '#2a0608'], [1.4, '#ff6a4a']]) {
+      c.lineWidth = lw; c.strokeStyle = col; c.lineCap = 'round'; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(cx - 4, yy - 3); c.lineTo(cx, yy + 1); c.lineTo(cx + 4, yy - 3); c.stroke();
+    }
+    c.restore();
+  };
+
 
   // ---------------------------------------------------------- enemies
   A.enemy = function (c, e, t) {

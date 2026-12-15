@@ -3,7 +3,11 @@
 (function () {
   const G = window.G;
   const W = G.W;
-  const TEAM_COL = ['rgba(255,185,80,0.75)', 'rgba(80,240,220,0.75)'];
+  const TEAM_COL = ['rgba(255,185,80,0.8)', 'rgba(130,250,255,0.85)'];
+  const EMBERS = [0, 10, 18, 28];
+  const SPAWN_LEAD = 1.3; // the spawn tell covers the whole lead-in (the first spawn of a wave comes 1.3 s in)
+  // cheap deterministic 0..1 hash for procedural ambience
+  const hash = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
   // nearest visible ledge top at or below a pair of feet (for contact shadows)
   function groundAt(x, feet) {
@@ -24,6 +28,17 @@
     G.Art.shadow(c, x, gy + 0.5, w * (1 - 0.45 * k), a * (1 - k));
   }
 
+  // free space above a hero's head before the underside of a ledge
+  function headroom(p) {
+    let best = 99;
+    const x = p.x + p.w / 2;
+    for (const q of G.level.plats) {
+      if (q.hidden || q.isFloor || x < q.x - 4 || x > q.x + q.w + 4) continue;
+      const d = p.y - (q.y + q.h);
+      if (d >= -2 && d < best) best = d;
+    }
+    return best;
+  }
   // 0..1: how far the arena has turned into the boss set piece
   function bossMood(g) {
     if (!g.def || !g.def.boss) return 0;
@@ -37,7 +52,8 @@
       const g = G.Game, A = G.Art, FX = G.FX, t = g.t;
       const title = g.state === 'title' || g.state === 'help';
       const mood = title ? 0 : bossMood(g);
-      if (A.drawBackground) A.drawBackground(c, g.bg, mood); else c.drawImage(g.bg, -8, -8, W + 16, G.H + 16);
+      const phase = g.boss ? Math.max(1, g.boss.phase || 1) : 1;
+      if (A.drawBackground) A.drawBackground(c, g.bg, mood, phase); else c.drawImage(g.bg, -8, -8, W + 16, G.H + 16);
       if (mood > 0) this.drawBossAmbience(c, g, mood, t);
       FX.drawAmbient(c, t);
       if (title) { this.drawTitleScene(c); return; }
@@ -46,20 +62,31 @@
       if (FX.drawUnder) FX.drawUnder(c, g);   // ground decals, shockwave rings, glows behind actors
       if (A.shadow) this.drawShadows(c, g);
       if (g.boss && A.bossTelegraph) A.bossTelegraph(c, g.boss, t); // landing reticle on the ledge
+      const drops = g.drops && g.drops.length ? g.drops : null;
+      if (A.diveWarn) this.drawDiveWarnings(c, g, t);
       for (const k of g.pickups) A.wrapped(c, k, () => A.pickup(c, k, t));
       for (const e of g.enemies) if (e.state !== 'kicked') A.wrapped(c, e, () => A.enemy(c, e, t));
-      if (g.boss) A.boss(c, g.boss, t);
+      const ko = g.boss && g.boss.state === 'dying';
+      if (g.boss && !ko) A.boss(c, g.boss, t);
       for (const p of g.players) A.wrapped(c, p, () => A.player(c, p, t));
+      if (g.players.length > 1 && A.playerTag) this.drawPlayerTags(c, g, t);
       for (const w of g.wisps) A.wrapped(c, w, () => A.wisp(c, w, t));
+      if (drops && A.drop) for (const d of drops) A.drop(c, d, t);
       FX.drawPuffs(c);
-      for (const e of g.enemies) if (e.state === 'kicked') A.enemy(c, e, t);
       // burrows (drawn over actors so they appear to go inside)
       A.burrow(c, 0, G.TOP_TIER_Y, false); A.burrow(c, W, G.TOP_TIER_Y, true);
       A.burrow(c, 0, G.FLOOR_Y, false); A.burrow(c, W, G.FLOOR_Y, true);
       if (A.burrowTell) this.drawBurrowTells(c, g, t);
-      if (g.boss && A.bossPips) A.bossPips(c, g.boss, t); // in-world crack meter
+      // stalactite landing marks (over the burrow logs so a mark is never hidden behind one)
+      if (drops && A.dropTell) for (const d of drops) A.dropTell(c, d, t);
       FX.drawParticles(c);
-      if (FX.drawOver) FX.drawOver(c, g);     // impact flashes, sparks, trails above actors
+      if (FX.drawOver) FX.drawOver(c, g);       // impact flashes, sparks, rings above actors
+      if (FX.drawKickFX) FX.drawKickFX(c, g);   // kick trails + kick impact stars
+      // the knocked-out boss sits above the blast so its whole silhouette reads through the KO
+      if (ko) A.boss(c, g.boss, t);
+      // kicked critters last of all world actors: never buried under their own impact flash
+      for (const e of g.enemies) if (e.state === 'kicked') A.wrapped(c, e, () => A.enemy(c, e, t));
+      if (g.boss && A.bossPips) A.bossPips(c, g.boss, t); // in-world crack meter
       // post (flash + vignette) is screen-space: drop the camera-shake offset so it always covers the screen
       if (c.getTransform) {
         const m = c.getTransform();
@@ -67,6 +94,44 @@
         FX.drawPost(c, g);
         c.setTransform(m);
       } else FX.drawPost(c, g);
+      // the spawn tell sits in a screen corner: keep it above the vignette so it stays bright
+      if (this._badges) { this.drawSpawnBadges(c, t); this._badges = null; }
+    },
+    drawSpawnBadges(c, t) {
+      const b = this._badges, A = G.Art, ty = G.TOP_TIER_Y;
+      for (const side of [0, 1]) A.spawnBadge(c, side ? W : 0, ty, !!side, b.k[side], t, b.hot[side]);
+    },
+
+    // Dangler dive warnings: a perched bat that is primed (bat.aim from the game, else cool < 1)
+    // shows a red dashed drop-line to where it will strike and a reticle there
+    drawDiveWarnings(c, g, t) {
+      for (const e of g.enemies) {
+        if (e.type !== 'bat' || e.dead || e.state !== 'perch') continue;
+        let x1, y1, k, locked = false;
+        if (e.aim) {
+          if (e.aim.armed === false) continue;
+          x1 = e.aim.x; y1 = e.aim.y; locked = !!e.aim.locked;
+          k = e.aim.k != null ? e.aim.k : 1;
+        } else {
+          if (!(e.cool < 1)) continue;
+          k = Math.max(0, Math.min(1, 1 - e.cool));
+          x1 = e.x + e.w / 2;
+          y1 = G.Level && G.Level.surfaceBelow ? G.Level.surfaceBelow(x1, e.y + e.h) : (groundAt(x1, e.y + e.h) || { y: G.FLOOR_Y }).y;
+        }
+        G.Art.diveWarn(c, e.x + e.w / 2, e.y + e.h + 1, x1, y1, Math.max(0.35, k), locked, t);
+      }
+    },
+
+    // co-op: a team-coloured P1 / P2 pennant over each hero's head
+    drawPlayerTags(c, g, t) {
+      const A = G.Art, rgb = A.teamRgb || ['255,196,84', '150,255,255'];
+      for (const p of g.players) {
+        if (!p.alive || headroom(p) < 10) continue; // no room under a ledge: skip rather than clutter it
+        const x = p.x + p.w / 2, y = Math.max(12, p.y - 4);
+        A.playerTag(c, x, y, p.idx, rgb[p.idx ? 1 : 0], t);
+        if (x < 8) A.playerTag(c, x + W, y, p.idx, rgb[p.idx ? 1 : 0], t);
+        else if (x > W - 8) A.playerTag(c, x - W, y, p.idx, rgb[p.idx ? 1 : 0], t);
+      }
     },
 
     // soft contact shadows under every grounded (or low-flying) actor + team ring under players
@@ -93,52 +158,88 @@
     },
 
     // the arena as a set piece while the boss is up: red-violet dusk and an ember glow underfoot
-    // (baked into the background variant) plus a pulse of light from the boss that quickens each phase
+    // (baked into a per-phase background variant) plus a pulse of light from the boss that
+    // quickens each phase, embers rising off the floor and, from phase II, grit sifting down
+    // from the cracking ceiling. All procedural from t: no per-frame allocation.
     drawBossAmbience(c, g, mood, t) {
       const A = G.Art, b = g.boss;
-      const ph = b ? Math.max(1, b.phase || 1) : 1;
+      const ph = b ? Math.max(1, Math.min(3, b.phase || 1)) : 1;
       const pulse = 0.5 + 0.5 * Math.sin(t * (1.4 + 1.1 * ph));
       if (b && !b.dead) {
         const hot = b.state === 'dazed' ? '255,200,110' : '255,60,80';
         A.drawGlow(c, b.x + b.w / 2, b.y + b.h / 2 - 4, 66 + 8 * pulse, hot, mood * (0.16 + 0.06 * ph + 0.1 * pulse), 52);
       }
+      // embers: more, faster and hotter each phase
+      const n = EMBERS[ph];
+      for (let i = 0; i < n; i++) {
+        const r1 = hash(i * 3 + 1), r2 = hash(i * 3 + 2), r3 = hash(i * 3 + 3);
+        const per = 3.2 + 3 * r2 - 0.5 * ph, u = ((t + r3 * per) / per) % 1;
+        const x = r1 * W + Math.sin(t * (0.8 + r2) + i) * (6 + 6 * r3);
+        const y = G.H + 4 - u * (G.H * (0.55 + 0.35 * r2));
+        const a = Math.sin(u * Math.PI) * mood * (0.45 + 0.4 * r3);
+        const sz = 1.6 + 1.6 * r2 + 0.4 * ph;
+        A.drawGlow(c, x, y, sz * 2.6, ph >= 3 ? '255,120,40' : '255,90,50', a * 0.8);
+        A.drawGlow(c, x, y, sz * 0.8, '255,230,170', a);
+      }
+      if (ph < 2) return;
+      // ceiling grit: a few columns trickle dust, with a pale puff at the source
+      c.save();
+      c.fillStyle = '#d6c2d0';
+      const cols = ph >= 3 ? 6 : 4;
+      for (let j = 0; j < cols; j++) {
+        const x0 = 30 + hash(j * 7 + 40) * (W - 60), act = 0.5 + 0.5 * Math.sin(t * 0.9 + j * 2.1);
+        if (act < 0.25) continue;
+        for (let i = 0; i < 6; i++) {
+          const ph2 = (t * (0.55 + 0.15 * hash(j * 11 + i)) + i / 6 + hash(j)) % 1;
+          c.globalAlpha = mood * act * (1 - ph2) * 0.55;
+          c.fillRect(x0 + Math.sin(i * 2.3 + j) * 2.5 + ph2 * 3, 18 + ph2 * 150, 0.9, 1.6);
+        }
+        A.drawGlow(c, x0, 19, 5, '220,200,220', mood * act * 0.22, 3);
+      }
+      c.restore();
     },
 
-    // burrow-mouth tells: the next spawn glows (with glinting eyes) before it crawls out, and
-    // emerging critters are drawn peeking out of the log mouth instead of hidden behind the log
+    // burrow-mouth tells: the next spawn glows (with glinting eyes) before it crawls out, emerging
+    // critters are drawn coming out IN FRONT of the log mouth, and a thick pulsing ring plus a
+    // bold "!" badge sit over the log for the whole lead-in and emerge
     drawBurrowTells(c, g, t) {
       const A = G.Art, ty = G.TOP_TIER_Y;
-      const k = [0, 0], eyes = [false, false];
-      if (g.state === 'play' && g.spawnQ && g.spawnQ.length && g.spawnQ[0] !== 'bat' && g.spawnT < 1.1) {
+      const k = [0, 0], eyes = [false, false], hot = [false, false];
+      if (g.state === 'play' && g.spawnQ && g.spawnQ.length && g.spawnQ[0] !== 'bat' && g.spawnT < SPAWN_LEAD) {
         const side = (g.spawnSide || 0) % 2;
-        k[side] = Math.max(k[side], 1 - Math.max(0, g.spawnT) / 1.1); eyes[side] = true;
+        k[side] = Math.max(k[side], 1 - Math.max(0, g.spawnT) / SPAWN_LEAD); eyes[side] = g.spawnT < 1.1;
       }
       let any = false;
       for (const e of g.enemies) {
         if (e.state !== 'emerge' || Math.abs(e.y + e.h - ty) > 2) continue;
         const side = e.x + e.w / 2 > W / 2 ? 1 : 0;
-        k[side] = Math.max(k[side], 1 - Math.min(1, e.t / 0.9));
+        k[side] = Math.max(k[side], 1 - Math.min(1, e.t / 0.9), 0.35);
+        if (e.tier > 0 || e.angry) hot[side] = true;
         any = true;
       }
       for (const side of [0, 1]) A.burrowTell(c, side ? W : 0, ty, !!side, k[side], t, eyes[side]);
-      if (!any) return;
-      for (const e of g.enemies) {
-        if (e.state !== 'emerge' || Math.abs(e.y + e.h - ty) > 2) continue;
-        const side = e.x + e.w / 2 > W / 2 ? 1 : 0;
-        const m = A.burrowMouth(side ? W : 0, ty, !!side);
-        c.save();
-        c.beginPath();
-        c.ellipse(m.x, m.y, m.rx, m.ry, 0, 0, Math.PI * 2);
-        if (side) c.rect(m.x - 2 - 40, ty - 30, 40, 32); else c.rect(m.x + 2, ty - 30, 40, 32);
-        c.clip();
-        A.enemy(c, e, t);
-        c.restore();
+      if (any) {
+        for (const e of g.enemies) {
+          if (e.state !== 'emerge' || Math.abs(e.y + e.h - ty) > 2) continue;
+          const side = e.x + e.w / 2 > W / 2 ? 1 : 0;
+          const m = A.burrowMouth(side ? W : 0, ty, !!side);
+          // everything from the back of the mouth outward is drawn over the log, so the head is
+          // clearly out in front; the rest of the body is still inside (hidden by the log)
+          c.save();
+          c.beginPath();
+          if (side) c.rect(m.x + 13 - 60, ty - 34, 60, 36); else c.rect(m.x - 13, ty - 34, 60, 36);
+          c.clip();
+          A.enemy(c, e, t);
+          c.restore();
+        }
       }
+      if (A.spawnBadge && (k[0] > 0.02 || k[1] > 0.02)) this._badges = { k, hot }; // drawn after the post pass
     },
 
     drawTitleScene(c) {
       const g = G.Game, A = G.Art, t = g.t;
-      for (const p of G.level.plats) if (!p.isQuake) A.platform(c, p, t, 3);
+      // (no centre mid ledge behind the menu panel: no stubs poking out of its sides)
+      for (const p of G.level.plats) if (!p.isQuake && p !== G.level.center) A.platform(c, p, t, 3);
       A.burrow(c, 0, G.FLOOR_Y, false); A.burrow(c, W, G.FLOOR_Y, true);
       // parade of critters on the floor
       const types = ['grub', 'quill', 'sting', 'mole', 'rime', 'blob', 'bat'];

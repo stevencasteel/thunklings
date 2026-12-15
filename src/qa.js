@@ -310,6 +310,7 @@
   function perf(frames = 240) {
     const up = [], rd = [];
     for (let i = 0; i < 30; i++) { G().Game.update(STEP); G().Game.update(STEP); G().Main.render(); }
+    G().Main.canvas.getContext('2d').getImageData(0, 0, 1, 1); // flush warm-up raster work before timing
     for (let i = 0; i < frames; i++) {
       const a = performance.now();
       G().Game.update(STEP); G().Game.update(STEP);
