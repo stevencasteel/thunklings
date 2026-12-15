@@ -74,6 +74,17 @@
     charge: [0, 0.45, 0.7, 0.8],
   };
 
+  // boss-arena stalactites (phase II+): crack loose at the ceiling, hang as a warning, then fall
+  // and shatter on the first ledge top (or the floor). index = phase - 1 for the per-phase arrays.
+  G.DROPS = {
+    w: 10, h: 18, hangY: 14,
+    warn: 0.9, warnLoop: 0.1, warnMin: 0.6, warnEasy: 1.2,
+    grav: 1000, maxFall: 520,
+    perLeap: [0, 2, 3, 3], onPhase: [3, 4],   // per leap wind-up / on a phase change
+    every: [6, 8], everyPhase: 3,              // periodic drops (seconds) from this phase on
+    gap: 40, cap: 6, edge: 14,                 // min spacing, max alive, screen-edge margin
+  };
+
   // wave pacing: first critter of a wave arrives while the wave banner is still up
   G.SPAWN = { first: 1.3, gap: 1.8 };
 

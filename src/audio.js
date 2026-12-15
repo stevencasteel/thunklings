@@ -61,6 +61,15 @@
     o.connect(lp); lp.connect(g); g.connect(sfxBus);
     o.start(t); o.stop(t + dur + 0.12);
   }
+  // rate-limit a sound so a volley of identical events (several stalactites at once) plays
+  // as one hit instead of stacking into a wall of noise
+  const lastAt = Object.create(null);
+  function gate(k, gap) {
+    const t = ctx.currentTime;
+    if (lastAt[k] !== undefined && t - lastAt[k] < gap && t >= lastAt[k]) return false;
+    lastAt[k] = t;
+    return true;
+  }
   // a few notes of a tune: [[time, midi, len], ...]
   function seq(t0, notes, type, vol) { for (const [t, m, len] of notes) toneAt(t0 + t, midi(m), len, type, vol); }
 
@@ -112,7 +121,36 @@
       swellAt(t, 92, 190, dur, 'square', 0.05, 200, 900);
       noiseAt(t + dur * 0.55, dur * 0.5, 0.12, 300, 'lowpass', sfxBus, 900);
     },
-    leap()   { noise(0.35, 0.3, 300, 'bandpass', 1600); tone(150, 0.22, 'square', 0.1, 280); },
+    // the jump itself: a heavy push-off thump under a rising air whoosh
+    leap()   {
+      noise(0.08, 0.3, 500, 'lowpass', 120);
+      tone(70, 0.24, 'sine', 0.38, 150);
+      noise(0.5, 0.36, 260, 'bandpass', 2200);
+      noise(0.42, 0.14, 900, 'highpass', 4000, 0.04);
+      tone(150, 0.26, 'square', 0.08, 300);
+    },
+    // a stalactite cracks loose: a sharp stone crack over a low ceiling rumble
+    dropWarn() {
+      if (!gate('dropWarn', 0.09)) return;
+      noise(0.04, 0.32, 4200, 'highpass');
+      tone(1250, 0.05, 'triangle', 0.07, 640);
+      noise(0.55, 0.26, 320, 'lowpass', 70, 0.02);
+      tone(52, 0.5, 'sine', 0.2, 34, 0.02);
+    },
+    // ...and drops: a short falling whistle
+    dropFall() {
+      if (!gate('dropFall', 0.08)) return;
+      tone(1500, 0.36, 'sine', 0.05, 420);
+      noise(0.3, 0.07, 1800, 'bandpass', 600);
+    },
+    // ...and bursts: crystal tinkle over a stony crunch
+    dropShatter() {
+      if (!gate('dropShatter', 0.07)) return;
+      noise(0.22, 0.28, 3600, 'highpass', 1200);
+      noise(0.2, 0.22, 700, 'lowpass', 120);
+      tone(90, 0.16, 'sine', 0.22, 45);
+      for (let i = 0; i < 3; i++) tone(1900 + Math.random() * 1400, 0.09, 'triangle', 0.05, null, 0.02 + i * 0.035);
+    },
     enrage() { tone(110, 0.55, 'sawtooth', 0.16, 230, 0.35); tone(165, 0.55, 'sawtooth', 0.1, 345, 0.38); noise(0.45, 0.16, 400, 'bandpass', 1800, 0.35); },
     // the killing blow: a huge thump, then a two-hit brass stab that resolves to major
     knockout() {

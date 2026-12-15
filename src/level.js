@@ -84,6 +84,15 @@
     },
     update(dt) { for (const p of G.level.plats) p.update(dt); },
     clearIce() { for (const p of G.level.plats) p.ice.fill(0); },
+    // the y of the first visible ledge top at or below `y` whose span contains x (the floor if none)
+    surfaceBelow(x, y) {
+      let best = G.FLOOR_Y;
+      for (const p of G.level.plats) {
+        if (p.hidden || x < p.x || x > p.x + p.w || p.y < y) continue;
+        if (p.y < best) best = p.y;
+      }
+      return best;
+    },
   };
 
   // Wrap-aware AABB physics against one-way-from-above, solid-from-below ledges.

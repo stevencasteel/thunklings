@@ -12,6 +12,9 @@
         x, y, vx: 0, vy: 0, onGround: false, plat: null, facing: this.idx === 0 ? 1 : -1,
         coyote: 0, buffer: 0, cut: true, invuln: 0, dead: false, deathT: 0, stunT: 0,
         swiftT: 0, megaT: 0, combo: 0, comboT: 0, sx: 1, sy: 1, anim: 0, shield: this.shield || false,
+        // squash/stretch bookkeeping: sqHold freezes a squash for a beat (head bumps), pulseX/Y is
+        // the run-stride wobble layered on top of sx/sy, prevDir/stepAcc drive kick-off dust + footsteps
+        sqHold: 0, pulseX: 0, pulseY: 0, prevDir: 0, stepAcc: 0,
       });
     }
     get cx() { return this.x + this.w / 2; }
@@ -19,6 +22,8 @@
 
     update(dt, inp, game) {
       if (this.out) return;
+      // take last frame's stride wobble back out so squash events below act on the base pose
+      if (this.pulseX || this.pulseY) { this.sx -= this.pulseX; this.sy -= this.pulseY; this.pulseX = this.pulseY = 0; }
       if (this.dead) {
         this.deathT += dt;
         if (this.deathT > 0.45) { this.vy += G.GRAV * 0.7 * dt; this.y += this.vy * dt; }
@@ -37,6 +42,14 @@
       let dir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
       if (this.stunT > 0) dir = 0;
       if (dir) this.facing = dir;
+      // kick-off from a standstill, or a skid into a turn: a puff of dust behind the feet
+      if (this.onGround && dir && dir !== this.prevDir && (Math.abs(this.vx) < 40 || Math.sign(this.vx) === -dir)) {
+        const fx = this.cx - dir * 5, fy = this.y + this.h;
+        game.dust(fx, fy, Math.abs(this.vx) > 40 ? 6 : 5);
+        this.stepAcc = 0;
+        G.emit('footstep', { player: this, x: fx, y: fy, dir, kick: true });
+      }
+      this.prevDir = dir;
       let a;
       if (!this.onGround) a = P.airAccel;
       else if (onIce) a = dir ? P.iceAccel : P.iceDecel;
@@ -56,10 +69,25 @@
       if (!inp.jump && this.vy < 0 && !this.cut) { this.vy *= P.jumpCut; this.cut = true; }
 
       G.Phys.step(this, dt, { solidHead: true, corner: 4, onHead: (p, x) => game.headHit(this, p, x) });
-      if (this.justLanded) { this.sx = 1.35; this.sy = 0.7; game.dust(this.cx, this.y + this.h, 3); G.emit('land', { player: this }); }
-      this.sx += (1 - this.sx) * Math.min(1, dt * 14);
-      this.sy += (1 - this.sy) * Math.min(1, dt * 14);
-      this.anim += Math.abs(this.vx) * dt;
+      if (this.justLanded) { this.sx = 1.35; this.sy = 0.7; this.sqHold = 0; game.dust(this.cx, this.y + this.h, 3); G.emit('land', { player: this }); }
+      if (this.sqHold > 0) this.sqHold -= dt;
+      else {
+        this.sx += (1 - this.sx) * Math.min(1, dt * 14);
+        this.sy += (1 - this.sy) * Math.min(1, dt * 14);
+      }
+      const spd = Math.abs(this.vx);
+      this.anim += spd * dt;
+      if (this.onGround && spd > 20) {
+        // a gentle squash on each footfall (every 16 px of travel), stretch between them
+        const k = Math.min(1, spd / run), c = Math.cos(this.anim * Math.PI / 8);
+        this.pulseX = 0.045 * k * c; this.pulseY = -0.06 * k * c;
+        this.sx += this.pulseX; this.sy += this.pulseY;
+        this.stepAcc += spd * dt;
+        if (this.stepAcc >= 16) {
+          this.stepAcc -= 16;
+          if (spd > 40) G.emit('footstep', { player: this, x: this.cx - this.facing * 3, y: this.y + this.h, dir: this.facing, kick: false });
+        }
+      } else this.stepAcc = 8;
     }
   }
 
@@ -73,7 +101,7 @@
         type, def: d, w: d.w, h: d.h, x: 0, y: 0, vx: 0, vy: 0, dir: 1,
         tier: opts.tier || 0, state: 'emerge', t: 0, dazeT: 0, angry: false, frenzy: false,
         dead: false, rot: 0, onGround: false, plat: null, anim: Math.random() * 10, flash: 0,
-        burrowT: 2 + Math.random() * 3, hopT: 0, cool: 1.5, perch: null, target: null,
+        burrowT: 2 + Math.random() * 3, hopT: 0, cool: 1.5, perch: null, target: null, aim: null,
       });
     }
     get cx() { return this.x + this.w / 2; }
@@ -123,7 +151,7 @@
           this.y = this.perch.p.y + this.perch.p.h;
           this.cool -= dt;
           if (this.cool <= 0) {
-            const tgt = game.players.find((p) => p.alive && Math.abs(G.dxWrap(p.cx, this.cx)) < 80 && p.y > this.y + 8 && p.y - this.y < 140);
+            const tgt = this.diveTarget(game);
             if (tgt) { this.target = { x: tgt.cx, y: tgt.y + tgt.h / 2 }; this.setState('swoop'); sfx().swoop(); G.emit('swoop', { enemy: this, target: this.target }); }
           }
           break;
@@ -132,6 +160,28 @@
           if (this.moveToward(this.target.x, this.target.y, this.speed() * 1.1, dt) || this.t > 1.4) { this.perch = game.pickPerch(); this.setState('return'); }
           break;
       }
+      if (this.type === 'bat') this.updateAim(game);
+    }
+    // a living player the perched Dangler can dive at (below it, within reach)
+    diveTarget(game) {
+      return game.players.find((p) => p.alive && Math.abs(G.dxWrap(p.cx, this.cx)) < 80 && p.y > this.y + 8 && p.y - this.y < 140);
+    }
+    // dive telegraph for presentation: `aim` {x, y, armed, k, locked} while primed on its perch
+    // (cool < 1) or swooping; null otherwise. Points at the target player's centre if one is in
+    // reach, else straight down onto the next ledge top (or the floor). x may lie past the screen
+    // edge when the target is across the wrap, so a line from the bat always takes the short way.
+    updateAim(game) {
+      let x, y, locked = false;
+      if (this.state === 'perch' && this.cool < 1) {
+        const p = this.diveTarget(game);
+        if (p) { x = this.cx + G.dxWrap(p.cx, this.cx); y = p.y + p.h / 2; locked = true; }
+        else { x = this.cx; y = G.Level.surfaceBelow(this.cx, this.y + this.h); }
+      } else if (this.state === 'swoop' && this.target) {
+        x = this.cx + G.dxWrap(this.target.x, this.cx); y = this.target.y; locked = true;
+      } else { this.aim = null; return; }
+      const a = this.aim || (this.aim = { x: 0, y: 0, armed: true, k: 0, locked: false });
+      a.x = x; a.y = y; a.armed = true; a.locked = locked;
+      a.k = this.state === 'swoop' ? 1 : Math.max(0, Math.min(1, 1 - this.cool)); // 0 -> 1 as the dive nears
     }
     setState(s) { this.state = s; this.t = 0; }
     moveToward(tx, ty, sp, dt) {
@@ -226,7 +276,7 @@
         w: B.w, h: B.h, x: W / 2 - B.w / 2, y: -70, vx: 0, vy: 0, dir: 1, onGround: false, plat: null,
         state: 'enter', t: 0, hp: game.diff.bossHp, maxHp: game.diff.bossHp, crack: 0, crackT: 0, crackNeed: game.diff.crack,
         actT: 3, invuln: 0, flash: 0, wobble: 0, mouth: 0, dazeT: 0, dead: false, leap: null, anim: 0,
-        windupDur: B.windup, charging: false, spat: false, popT: 0, pops: 0, killer: null,
+        windupDur: B.windup, charging: false, spat: false, popT: 0, pops: 0, killer: null, vyLeap: 0,
       });
     }
     get cx() { return this.x + this.w / 2; }
@@ -244,6 +294,7 @@
       this.mouth = Math.max(0, this.mouth - dt);
       // the crack meter holds while it is flipped; otherwise it drains if the player is slow
       if (this.state !== 'dazed') { this.crackT -= dt; if (this.crackT <= 0) this.crack = 0; }
+      if (this.state !== 'leap') this.vyLeap = 0;
       const sp = G.BOSS.speed * game.diff.speed * (1 + 0.25 * (this.phase - 1)) * (1 + 0.15 * game.loop);
       switch (this.state) {
         case 'enter':
@@ -287,8 +338,11 @@
           const L = this.leap, k = Math.min(1, this.t / L.dur);
           this.x = L.x0 + (L.x1 - L.x0) * k;
           this.y = L.y0 + (L.y1 - L.y0) * k - Math.sin(Math.PI * k) * L.arc;
+          // true velocity along the arc (d/dt of the position above) so presentation can stretch by speed
+          this.vx = (L.x1 - L.x0) / L.dur;
+          this.vyLeap = this.vy = ((L.y1 - L.y0) - Math.PI * Math.cos(Math.PI * k) * L.arc) / L.dur;
           if (k >= 1) {
-            this.onGround = true; this.plat = L.plat; this.vy = 0;
+            this.onGround = true; this.plat = L.plat; this.vy = 0; this.vyLeap = 0; this.vx = 0;
             this.leap = null;
             this.landFx(game);
             if (L.stomp) game.stomp(this);
@@ -332,7 +386,9 @@
     }
     landFx(game) { game.shake = Math.max(game.shake, 0.35); sfx().stomp(); game.dust(this.cx, this.y + this.h, 14); G.emit('bossLand', { boss: this }); }
     // Start the telegraphed wind-up for a leap; the jump itself happens when the wind-up ends.
-    windup(game, leap) {
+    // From phase II the wind-up also cracks stalactites loose (not on the post-hit retreat: the
+    // phase change itself sheds a volley then).
+    windup(game, leap, retreat = false) {
       const B = G.BOSS;
       this.leap = leap;
       this.vx = 0; this.charging = false;
@@ -340,6 +396,7 @@
       this.setState('windup');
       sfx().growl(this.windupDur);
       G.emit('bossWindup', { boss: this, leap });
+      if (!retreat && this.phase >= 2 && game.leapDrops) game.leapDrops(this);
     }
     // force: 'leap' | 'spit' (optional, for tests); otherwise the boss decides
     act(game, force) {
@@ -409,12 +466,13 @@
         if (game.onKnockout) game.onKnockout(this, player);
         return;
       }
-      if (this.phase > phase0) { sfx().enrage(); G.emit('bossPhase', { boss: this, phase: this.phase }); }
       // post-hit retreat to the center ledge: wind-up then leap, harmless the whole way
       const c = G.level.center;
-      this.windup(game, { x0: this.x, y0: this.y, x1: c.x + c.w / 2 - this.w / 2, y1: c.y - this.h, arc: 90, dur: 1.0, plat: c, stomp: true });
+      this.windup(game, { x0: this.x, y0: this.y, x1: c.x + c.w / 2 - this.w / 2, y1: c.y - this.h, arc: 90, dur: 1.0, plat: c, stomp: true }, true);
       this.invuln = this.windupDur + 1.5;
       game.musicBoost = 8 * (this.phase - 1);
+      // announced after the retreat is planned so listeners (falling stalactites) can keep clear of it
+      if (this.phase > phase0) { sfx().enrage(); G.emit('bossPhase', { boss: this, phase: this.phase }); }
     }
   }
 

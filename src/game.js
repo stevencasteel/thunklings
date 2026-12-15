@@ -13,6 +13,9 @@
   G.Game = {
     state: 'title', t: 0, menuIdx: 0, diffKey: G.DIFF[G.store.get('thunk_diff')] ? G.store.get('thunk_diff') : 'normal',
     nPlayers: 1, players: [], enemies: [], pickups: [], wisps: [], boss: null,
+    // boss-arena stalactites: { x, y, w, h, vy, state: 'warn'|'fall', t (time in state), age,
+    // warnDur, groundY (top of the surface it will hit) }; removed when they shatter
+    drops: [], dropT: 0,
     lives: 4, coins: 0, quake: 3, upgrades: { swift: 0, boots: 0, heavy: 0 }, seen: {}, wave: 0, loop: 0,
     waveT: 0, spawnQ: [], spawnT: 0, spawnSide: 0, hitstop: 0, shake: 0, flashT: 0, bannerT: 0,
     cards: [], toastT: 0, toast: '', paused: false, musicBoost: 0,
@@ -41,6 +44,7 @@
       this.prevHi = this.hiscore; this.newBest = false;
       this.reachedWave = 0; this.reachedTitle = '';
       this.hitstop = 0; this.shake = 0; this.flashT = 0; this.paused = false;
+      this.drops = [];
       G.level.quake.hidden = false;
       this.startWave(0);
     },
@@ -49,6 +53,7 @@
       const def = G.WAVES[i];
       this.def = def;
       this.enemies = []; this.wisps = []; this.pickups = []; this.boss = null;
+      this.drops = []; this.dropT = G.DROPS.every[0];
       this.spawnQ = def.spawn ? def.spawn.slice() : [];
       this.spawnT = G.SPAWN.first; this.spawnSide = 0; this.waveT = 0; this.wispT = 0;
       this.bossSlain = false; this.hitstop = 0;
@@ -159,6 +164,8 @@
 
     // ------------------------------------------------------------ combat rules
     headHit(player, plat, x) {
+      // the bonker squashes hard against the ledge and holds it for a beat so the bump reads
+      player.sx = 1.3; player.sy = 0.72; player.sqHold = 0.12;
       if (plat.isQuake) { if (this.quake > 0) plat.bump(x, 1.5); this.useQuake(player); return; }
       if (!plat.bumpable) return;
       plat.bump(x);
@@ -291,7 +298,7 @@
       emit('bossStomp', { boss: b });
     },
     gameOver() {
-      this.state = 'gameover'; this.goT = 0;
+      this.state = 'gameover'; this.goT = 0; this.drops = [];
       this.reachedWave = this.wave + 1; this.reachedTitle = this.def ? this.def.title : '';
       this.saveHi();
       G.Audio.music(null); sfx().gameOver();
@@ -306,6 +313,9 @@
       G.Audio.music(null); // the stinger lands in silence
       this.musicBoost = 0;
       this.saveHi();
+      // the ceiling calms: anything still hanging or falling crumbles where it is (silently)
+      for (const d of this.drops) emit('dropShatter', { drop: d, x: d.x + d.w / 2, y: d.y + d.h, cleared: true });
+      this.drops = [];
       // the arena is safe for the death throes: minions are bowled away, wisps snuffed
       for (const w of this.wisps) if (!w.dead) { w.dead = true; this.burst(w.cx, w.y, 6, ['#ffb347']); }
       for (const e of this.enemies) if (e.state !== 'kicked') { e.setState('kicked'); e.vx = (Math.random() - 0.5) * 240; e.vy = -280; }
@@ -330,6 +340,132 @@
     pop(x, y, str, col) { G.UI.pop(x, y, str, col); },
     burst(x, y, n, cols) { G.FX.burst(x, y, n, cols); },
     dust(x, y, n, col) { G.FX.dust(x, y, n, col); },
+
+    // ------------------------------------------------------------ boss-arena stalactites
+    // Phase II+: every leap wind-up cracks 2 (3 in phase III) loose, a phase change sheds 3-4,
+    // and from phase III one more falls every 6-8 s. Each hangs at the ceiling as a warning
+    // for warnDur, then falls and shatters on the first ledge top it reaches (or the floor),
+    // hurting any player it lands on. Enemies and the boss are never harmed by them.
+    leapDrops(b) {
+      const D = G.DROPS;
+      this.spawnDrops(D.perLeap[Math.min(D.perLeap.length - 1, b.phase - 1)], true);
+    },
+    onBossPhase(d) {
+      const b = d.boss || this.boss;
+      if (!b || b !== this.boss || this.state !== 'play') return;
+      const D = G.DROPS, ph = d.phase || b.phase;
+      this.shake = Math.max(this.shake, 0.5);
+      if (ph >= 2) this.spawnDrops(D.onPhase[Math.min(D.onPhase.length - 1, ph - 2)], false);
+      this.dropT = D.every[0];
+    },
+    dropWarnDur(i, n) {
+      const D = G.DROPS;
+      let base = Math.max(D.warnMin, D.warn - D.warnLoop * this.loop);
+      if (this.diffKey === 'easy') base *= D.warnEasy;
+      // a volley cracks loose in a ripple: the last one (the aimed one) gets the longest warning
+      return Math.max(D.warnMin, base * (n > 1 ? 0.8 + 0.2 * i / (n - 1) : 1));
+    },
+    // a fair, uncluttered column: on screen, spaced out, clear of the boss and its landing spot,
+    // and never right on top of a player who just respawned (or is about to, at the top centre)
+    dropOk(x, xs, avoid) {
+      const D = G.DROPS;
+      if (x < D.edge || x > W - D.edge) return false;
+      for (const d of this.drops) if (Math.abs(d.x + d.w / 2 - x) < D.gap) return false;
+      for (const o of xs) if (Math.abs(o - x) < D.gap) return false;
+      for (let i = 0; i < avoid.length; i += 2) if (x > avoid[i] && x < avoid[i + 1]) return false;
+      for (const p of this.players) {
+        if (p.alive && p.invuln > 0 && Math.abs(G.dxWrap(p.cx, x)) < 24) return false;
+        if (p.dead && !p.out && Math.abs(x - W / 2) < 24) return false;
+      }
+      return true;
+    },
+    spawnDrops(n, aimed) {
+      const D = G.DROPS, b = this.boss;
+      n = Math.min(n, D.cap - this.drops.length);
+      if (n <= 0) return;
+      const avoid = [];
+      if (b) {
+        avoid.push(b.x - 8, b.x + b.w + 8);
+        if (b.leap) avoid.push(b.leap.x1 - 8, b.leap.x1 + b.w + 8);
+      }
+      const xs = [];
+      let aimX = null;
+      if (aimed) {
+        const prey = this.players.filter((p) => p.alive && p.invuln <= 0);
+        if (prey.length) {
+          const p = prey[(Math.random() * prey.length) | 0];
+          for (let i = 0; i < 10 && aimX === null; i++) {
+            const x = p.cx + (Math.random() - 0.5) * (16 + 14 * i);
+            if (this.dropOk(x, xs, avoid)) aimX = x;
+          }
+        }
+      }
+      if (aimX !== null) n--;
+      for (let i = 0; i < n; i++) {
+        for (let k = 0; k < 24; k++) {
+          const x = D.edge + Math.random() * (W - 2 * D.edge);
+          if (this.dropOk(x, aimX === null ? xs : xs.concat(aimX), avoid)) { xs.push(x); break; }
+        }
+      }
+      if (aimX !== null) xs.push(aimX);
+      xs.forEach((x, i) => this.addDrop(x, this.dropWarnDur(i, xs.length)));
+    },
+    addDrop(x, warnDur) {
+      const D = G.DROPS;
+      const d = {
+        x: x - D.w / 2, y: D.hangY, w: D.w, h: D.h, vy: 0, state: 'warn', t: 0, age: 0,
+        warnDur, groundY: G.Level.surfaceBelow(x, D.hangY + D.h),
+      };
+      this.drops.push(d);
+      sfx().dropWarn();
+      emit('dropWarn', { drop: d });
+      return d;
+    },
+    updateDrops(dt) {
+      const D = G.DROPS, b = this.boss;
+      // phase III+: the ceiling keeps shedding on its own (paused while the boss is flipped)
+      if (this.state === 'play' && b && !b.dead && b.phase >= D.everyPhase && (b.state === 'walk' || b.state === 'spit' || b.state === 'windup' || b.state === 'leap')) {
+        if ((this.dropT -= dt) <= 0) {
+          this.dropT = D.every[0] + Math.random() * (D.every[1] - D.every[0]);
+          this.spawnDrops(1, Math.random() < 0.6);
+        }
+      }
+      if (!this.drops.length) return;
+      let j = 0;
+      for (const d of this.drops) {
+        d.t += dt; d.age += dt;
+        if (d.state === 'warn') {
+          if (d.t >= d.warnDur) { d.state = 'fall'; d.t = 0; d.vy = 0; sfx().dropFall(); emit('dropFall', { drop: d }); }
+          this.drops[j++] = d;
+          continue;
+        }
+        const bot0 = d.y + d.h;
+        d.vy = Math.min(D.maxFall, d.vy + D.grav * dt);
+        d.y += d.vy * dt;
+        const cx = d.x + d.w / 2, bot = d.y + d.h;
+        let hitY = null;
+        for (const p of G.level.plats) {
+          if (p.hidden || cx < p.x || cx > p.x + p.w) continue;
+          if (bot0 <= p.y + 0.5 && bot >= p.y && (hitY === null || p.y < hitY)) hitY = p.y;
+        }
+        // it cracks on the boss's back rather than passing through it (no damage either way)
+        if (hitY === null && b && !b.dead && G.overlap(d, b, 2)) hitY = Math.max(b.y, bot0);
+        if (hitY === null) {
+          for (const p of this.players) {
+            if (p.alive && G.overlap(p, d, 1.5)) { this.hurt(p); hitY = Math.min(bot, p.y + 2); break; }
+          }
+        }
+        if (hitY !== null) {
+          d.y = hitY - d.h;
+          this.shake = Math.max(this.shake, 0.1);
+          sfx().dropShatter();
+          emit('dropShatter', { drop: d, x: cx, y: hitY });
+          continue;
+        }
+        this.drops[j++] = d;
+      }
+      this.drops.length = j;
+    },
 
     // ------------------------------------------------------------ shop
     openShop() {
@@ -429,7 +565,7 @@
     },
     toTitle() {
       this.state = 'title'; this.menuIdx = 0; this.paused = false; this.musicBoost = 0;
-      this.hitstop = 0; this.shake = 0; this.flashT = 0;
+      this.hitstop = 0; this.shake = 0; this.flashT = 0; this.drops = [];
       G.FX.clear(); G.UI.clear(); G.Audio.music('title');
     },
     updateTitle(m) {
@@ -463,6 +599,7 @@
         if (this.def.boss && !this.boss && this.bossDelay > 0 && (this.bossDelay -= dt) <= 0) { this.boss = new G.Boss(this); this.seen.boss = true; }
       }
       for (const e of this.enemies) e.update(dt, this);
+      if (this.drops.length || this.boss) this.updateDrops(dt);
       if (this.boss) {
         this.boss.update(dt, this);
         if (this.boss.dead) {
@@ -543,4 +680,6 @@
     drawUI(c) { G.UI.draw(c); },
   };
 
+  // a boss phase change jolts the arena and shakes stalactites loose (also fired by QA scenarios)
+  G.on('bossPhase', (d) => G.Game.onBossPhase(d));
 })();
