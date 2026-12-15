@@ -446,6 +446,10 @@
     grd.addColorStop(0, 'rgba(10,5,22,0.58)'); grd.addColorStop(0.22, 'rgba(10,5,22,0.42)');
     grd.addColorStop(0.55, 'rgba(10,5,22,0.30)'); grd.addColorStop(1, 'rgba(10,5,22,0.36)');
     g.fillStyle = grd; g.fillRect(0, 0, cw, ch);
+    // edge vignette baked into the plate (saves a full-screen blit per frame; actors stay unshaded)
+    const vg = g.createRadialGradient(cw / 2, ch / 2, H * 0.4 * s, cw / 2, ch / 2, H * 0.95 * s);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.45)');
+    g.fillStyle = vg; g.fillRect(0, 0, cw, ch);
     return { s, cv, raw };
   }
   // per boss phase: the dusk deepens, the ceiling crystals run hotter, the floor glows like a forge
@@ -504,6 +508,7 @@
   A.drawBackground = function (c, fallback, mood = 0, phase = 1) {
     warm();
     drainQueue();
+    A.vignetteBaked = !!IMG.bg;
     if (!IMG.bg) return c.drawImage(fallback, -M, -M, W + 2 * M, H + 2 * M);
     const s = sc();
     if (!bgCache || bgCache.s !== s) { bgCache = buildBg(s); bossBgs = []; }

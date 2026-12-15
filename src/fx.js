@@ -630,9 +630,10 @@
       c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.lineCap = 'butt'; c.imageSmoothingQuality = sq;
     },
 
-    // Celebration layer for the end screen: ui.js calls this every frame (before drawing its
-    // results panel, so the confetti falls behind it). While it is being called, drawParticles
-    // leaves confetti and glimmers to it; otherwise they stay in the world layer.
+    // Celebration layer for the end screen: ui.js calls this every victory frame right after its
+    // shade and BEFORE the HUD and the results tablet, so confetti falls behind both (and is clipped
+    // out of the top HUD band). During victory (or while this is being called) drawParticles leaves
+    // confetti and glimmers to it, so they are never drawn twice; otherwise they stay in the world.
     drawCelebration(c) {
       const g = G.Game, t = g ? g.t : 0;
       this._celebUI = t;
@@ -652,7 +653,7 @@
       }
       c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.imageSmoothingQuality = sq;
     },
-    celebOnTop() { const g = G.Game; return !!g && this._celebUI != null && g.t - this._celebUI < 0.1 && g.t >= this._celebUI; },
+    celebOnTop() { const g = G.Game; return !!g && (g.state === 'victory' || (this._celebUI != null && g.t - this._celebUI < 0.1 && g.t >= this._celebUI)); },
 
     // above the actors (but below kicked critters and their kick FX): impact flashes and rings
     drawOver(c, game) {

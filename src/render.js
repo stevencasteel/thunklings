@@ -167,7 +167,8 @@
       const pulse = 0.5 + 0.5 * Math.sin(t * (1.4 + 1.1 * ph));
       if (b && !b.dead) {
         const hot = b.state === 'dazed' ? '255,200,110' : '255,60,80';
-        A.drawGlow(c, b.x + b.w / 2, b.y + b.h / 2 - 4, 66 + 8 * pulse, hot, mood * (0.16 + 0.06 * ph + 0.1 * pulse), 52);
+        // kept compact: a big additive blit is the costliest thing in a software-rastered frame
+        A.drawGlow(c, b.x + b.w / 2, b.y + b.h / 2 - 4, 50 + 6 * pulse, hot, mood * (0.18 + 0.07 * ph + 0.1 * pulse), 40);
       }
       // embers: more, faster and hotter each phase
       const n = EMBERS[ph];
@@ -203,6 +204,7 @@
     // critters are drawn coming out IN FRONT of the log mouth, and a thick pulsing ring plus a
     // bold "!" badge sit over the log for the whole lead-in and emerge
     drawBurrowTells(c, g, t) {
+      if (g.state !== 'play') return; // tells are live-play warnings, not decoration for menus/end screens
       const A = G.Art, ty = G.TOP_TIER_Y;
       const k = [0, 0], eyes = [false, false], hot = [false, false];
       if (g.state === 'play' && g.spawnQ && g.spawnQ.length && g.spawnQ[0] !== 'bat' && g.spawnT < SPAWN_LEAD) {
