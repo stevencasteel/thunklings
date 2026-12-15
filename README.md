@@ -40,6 +40,7 @@ In solo play either layout works. Gamepads are supported (pad 1 = P1, pad 2 = P2
   reach the floor burrows come back out at the top, faster.
 * A kicked critter knocks out anything it hits. Chained kicks score ×2, ×4, ×8.
 * The **Quake Stone** in the center flips every grounded critter (3 charges).
+* Gorgemaw, the Hollow King, telegraphs every leap; from phase II, watch the ceiling.
 * Collect glimmers and spend them in the shop after waves 3, 8 and 11.
 
 ## Publishing
@@ -96,4 +97,5 @@ node tools/qa/capture.js qa-out   # just the screenshots (qa-out/NN_*.png) + qa-
 ```
 
 Needs Playwright with Chromium (`npm i -g playwright && npx playwright install chromium`
-locally). `tools/qa/RUBRIC.md` is the 100-point rubric the blind critic scores against.
+locally). `tools/qa/RUBRIC.md` is the 100-point rubric the blind critic scores against, and
+`tools/qa/GAUNTLET.md` records the rounds (baseline 42 → final 85/100 PASS).

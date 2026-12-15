@@ -51,6 +51,13 @@ Anti-stall hazard on any wave: **Cinderwisp** bouncing fireball, snuffed by a bo
   Stone (instant). Full crack → flips belly-up.
 * While belly-up, **touch it** to deal damage. 3 HP (4 on Hard). Each hit
   escalates: more minions, Quillbacks, then Cinderwisps.
+* **Every leap is telegraphed**: a short wind-up crouch, then a landing marker on the
+  target ledge stays up through the jump. From phase II leaps aim at players.
+* **Phases change the arena**: from phase II the ceiling drops stalactites (each with
+  a warning mark on the ledge below) on every wind-up and phase change, and the ledges
+  and floor visibly crack. Phase III adds a timed drip and more breakage.
+* **Knockout**: the killing blow freezes the frame, then the boss pops through its
+  death throes before the realm-cleared results screen (run stats, new high score).
 
 ## Modern improvements over the originals
 
@@ -67,8 +74,14 @@ Anti-stall hazard on any wave: **Cinderwisp** bouncing fireball, snuffed by a bo
 * **Power-up gems**: Shield, Swift, Mega-Bonk (whole-ledge bonks), Quake charge.
 * **Co-op**: shared lives & purse; bonking under your partner bounces them, never
   hurts them.
-* **Fully procedural**: art, background, font-free UI, synthesized SFX and a
-  generative chiptune score — no asset files at all.
+* **Painted art, procedural everything else**: painted WebP sprites (procedural
+  fallbacks in `art.js`), procedural UI panels and effects, two bundled OFL fonts,
+  synthesized SFX and a generative chiptune score.
+* **Readability rules**: outlined and rim-lit actors, a background pushed back. Red
+  means danger only (dive lines, stalactite marks, boss landing). Tiers use amber,
+  orange and violet; a waking critter gets a white countdown ring and "!".
+* **Quality gate**: `tools/qa/` drives deterministic screenshots and telemetry through
+  the `?qa=1` bridge; see `tools/qa/GAUNTLET.md` for the blind-critic results.
 
 ## Hooks for turning this into your own game
 
