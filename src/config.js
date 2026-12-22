@@ -59,26 +59,26 @@
 
   // One new ingredient per course. goal: food needed for a full belly. drain: belly lost per second.
   G.COURSES = [
-    { name: 'MUDGRUBS', sub: 'Get behind them and thunk', add: 'grub', pool: { grub: 1 }, goal: 8, drain: 0.013, pop: 4, every: 2.0 },
+    { name: 'MUDGRUB TARTARE', sub: 'Get behind them and thunk', add: 'grub', pool: { grub: 1 }, goal: 6.5, drain: 0.011, pop: 4, every: 2.0 },
     { name: 'SPLITBLOB SOUP', sub: 'Hit them hard and they split', add: 'blob', pool: { blob: 3, grub: 2 }, goal: 15, drain: 0.026, pop: 5, every: 1.9 },
     { name: 'TUNNELER ROAST', sub: 'Too heavy for a small thunk. Dive from a perch', add: 'mole', pool: { mole: 3, grub: 3, blob: 1 }, goal: 21, drain: 0.03, pop: 5, every: 1.9 },
     { name: 'PRICKLY PICKLES', sub: 'One thunk flips them. The next one serves them', add: 'quill', pool: { quill: 4, grub: 2, blob: 1 }, goal: 24, drain: 0.034, pop: 6, every: 1.7 },
     { name: 'COLD CUTS', sub: 'Ice stops waves. Eating it freezes the king', add: 'rime', pool: { rime: 3, grub: 3, mole: 1, blob: 1 }, goal: 27, drain: 0.036, pop: 6, every: 1.6 },
     { name: 'HONEY-GLAZED STINGWING', sub: 'Lure them past the king', add: 'sting', pool: { sting: 3, grub: 3, blob: 2, mole: 1 }, goal: 36, drain: 0.042, pop: 6, every: 1.5, cap: { sting: 2 } },
-    { name: 'FLAMBE', sub: 'Too spicy! Snuff the flames before he eats one', add: 'wisp', pool: { wisp: 3, grub: 3, blob: 3, quill: 1 }, goal: 27, drain: 0.032, pop: 7, every: 1.4, cap: { wisp: 1 } },
-    { name: 'MIDNIGHT DANGLERS', sub: 'Grabbed? Thunk to break free', add: 'bat', pool: { bat: 2, grub: 3, blob: 2, mole: 2, rime: 1 }, goal: 44, drain: 0.044, pop: 7, every: 1.4, cap: { bat: 2 } },
+    { name: 'CINDERWISP FLAMB\u00c9', sub: 'Too spicy! Snuff the flames before he eats one', add: 'wisp', pool: { wisp: 3, grub: 3, blob: 3, quill: 1 }, goal: 27, drain: 0.032, pop: 7, every: 1.4, cap: { wisp: 1 } },
+    { name: 'MIDNIGHT WINGS', sub: 'Grabbed? Thunk to break free', add: 'bat', pool: { bat: 2, grub: 3, blob: 2, mole: 2, rime: 1 }, goal: 44, drain: 0.044, pop: 7, every: 1.4, cap: { bat: 2 } },
     { name: 'THE BOTTOMLESS FEAST', sub: 'He is not asking nicely', pool: { grub: 4, blob: 3, mole: 2, quill: 2, rime: 1, sting: 1, wisp: 1, bat: 1 }, goal: 58, drain: 0.034, pop: 9, every: 1.1, start: 0, cap: { sting: 1, wisp: 1, bat: 1 }, finale: true },
   ];
 
   // The king burps up three of these between courses. Touch one to keep it.
   G.GIFTS = {
-    skull:  { name: 'THICK SKULL', desc: 'Stronger thunks', icon: 'gem_mega', max: 2 },
+    skull:  { name: 'THICK SKULL', desc: 'Stronger thunks', icon: 'p1_hat', max: 2 },
     feet:   { name: 'QUICK FEET', desc: 'Run faster', icon: 'gem_swift', max: 2 },
     spring: { name: 'SPRINGY KNEES', desc: 'Jump and bounce higher', icon: 'spring', max: 2 },
-    after:  { name: 'AFTERSHOCK', desc: 'Every thunk sends a second wave', icon: 'gem_quake', max: 1 },
+    after:  { name: 'AFTERSHOCK', desc: 'Every thunk sends a second wave', icon: 'waves', max: 1 },
     echo:   { name: 'LOUD LOGS', desc: 'Waves bounce back at full strength', icon: 'log', max: 1 },
     bubble: { name: 'BITTER BUBBLE', desc: 'The first swallow each course is free', icon: 'gem_shield', max: 1 },
-    float:  { name: 'LIGHT LUNCH', desc: 'Tossed critters hang in the air longer', icon: 'bubble', max: 1 },
+    float:  { name: 'LIGHT LUNCH', desc: 'Tossed critters hang in the air longer', icon: 'balloon', max: 1 },
     heart:  { name: 'EXTRA HEART', desc: 'One more chance', icon: 'heart', max: 9 },
   };
 

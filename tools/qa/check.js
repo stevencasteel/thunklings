@@ -1,32 +1,31 @@
 #!/usr/bin/env node
-// One verification gate: syntax check every script, lint, then a headless smoke capture
-// (all scenarios + bots playing whole runs) that must finish with zero console/page errors and zero failed requests.
+// One verification gate. Everything runs side by side and any failure fails the gate:
+//   syntax and script list, lint, screenshots of every scenario, bots playing whole runs in the
+//   browser, and the headless balance runs. Zero console errors, failed requests or stuck runs.
 //   node tools/qa/check.js [outDir]
 'use strict';
-const { execFileSync } = require('child_process');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const out = process.argv[2] || path.join(ROOT, 'qa-out');
-const run = (cmd, args, opts = {}) => execFileSync(cmd, args, Object.assign({ stdio: 'inherit', cwd: ROOT }, opts));
+const qa = (f) => path.join(__dirname, f);
 
-const step = (name, fn) => {
-  process.stdout.write(`\n== ${name}\n`);
-  try { fn(); } catch (e) { console.error(`\nGATE FAILED at: ${name}`); process.exit(1); }
-};
-
-step('syntax', () => {
-  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
-  for (const s of scripts) {
-    if (!fs.existsSync(path.join(ROOT, s))) throw new Error('index.html references missing ' + s);
-    run(process.execPath, ['--check', s]);
-  }
-  const listed = new Set(scripts.map((s) => path.basename(s)));
-  for (const f of fs.readdirSync(path.join(ROOT, 'src'))) if (f.endsWith('.js') && !listed.has(f)) throw new Error(`src/${f} is not loaded by index.html`);
-  console.log(`${scripts.length} scripts ok`);
+const run = (name, args) => new Promise((done) => {
+  const p = spawn(process.execPath, args, { cwd: ROOT }); let log = '';
+  p.stdout.on('data', (d) => { log += d; }); p.stderr.on('data', (d) => { log += d; });
+  p.on('close', (code) => { console.log(`\n== ${name}: ${code ? 'FAILED' : 'ok'}\n${log.trim()}`); done(!code); });
 });
-// with -c, ESLint's base path is the cwd (repo root), so src/ is in scope
-step('lint', () => run(path.join(__dirname, 'node_modules', '.bin', 'eslint'), ['--max-warnings', '0', '-c', 'tools/qa/eslint.config.js', 'src', 'tools/qa/capture.js', 'tools/qa/check.js', 'tools/qa/balance.js']));
-step('capture + soak', () => run(process.execPath, [path.join(__dirname, 'capture.js'), out]));
-console.log('\nGATE PASSED');
+
+const scripts = [...fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+const missing = scripts.filter((s) => !fs.existsSync(path.join(ROOT, s)));
+const unlisted = fs.readdirSync(path.join(ROOT, 'src')).filter((f) => f.endsWith('.js') && !scripts.includes('src/' + f));
+if (missing.length || unlisted.length) { console.error(`index.html is out of step with src/: missing ${missing}, not loaded ${unlisted}`); process.exit(1); }
+
+Promise.all([
+  run('lint', [qa('node_modules/eslint/bin/eslint.js'), '--max-warnings', '0', '-c', 'tools/qa/eslint.config.js', 'src', 'tools/promo.js', 'tools/qa/capture.js', 'tools/qa/check.js', 'tools/qa/balance.js']),
+  run('screenshots', [qa('capture.js'), out, '--no-soak']),
+  run('whole runs in the browser', [qa('capture.js'), path.join(out, 'soak'), '--soak-only']),
+  run('balance, 1 player', [qa('balance.js'), '1', '0.4', '12']),
+  run('balance, 2 players', [qa('balance.js'), '2', '0.4', '10']),
+]).then((ok) => { const pass = ok.every(Boolean); console.log(pass ? '\nGATE PASSED' : '\nGATE FAILED'); process.exit(pass ? 0 : 1); });

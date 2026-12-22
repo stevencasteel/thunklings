@@ -87,7 +87,7 @@
       while (pick.length < 3 && ids.some((i) => !pick.includes(i))) { const id = ids[(Math.random() * ids.length) | 0]; if (!pick.includes(id)) pick.push(id); }
       const m = this.king.mouth;
       // one by each log and one in front of his nose. They sink slowly, so nobody is ever stuck here
-      this.offers = pick.map((id, i) => ({ id, x: m.x, y: m.y, tx: [54, G.W / 2, G.W - 54][i], ty: i === 1 ? 122 : 140, t: 0, popped: false }));
+      this.offers = pick.map((id, i) => ({ id, x: m.x, y: m.y, tx: [62, G.W / 2, G.W - 62][i], ty: 116, t: 0, popped: false }));
       emit('gifts', { offers: this.offers });
     },
     takeGift(o, p) {
@@ -170,6 +170,7 @@
       if (food > 0) food *= 1 + 0.16 * (n - 1); // a mouthful is worth more than a nibble
       const was = k.hangry;
       this.belly = clamp(this.belly + food / this.def.goal, 0, 1);
+      if (this.belly > 0.95) this.belly = 1; // if it looks full, it is full
       pts = Math.round((pts * n) / 10) * 10; this.addScore(pts);
       this.stats.eaten += n; this.stats.chain = Math.max(this.stats.chain, n);
       if (craved) { k.craving = null; this.cravT = 9; }
@@ -189,7 +190,7 @@
       this.stats.swallowed++;
       if (this.state === 'play') this.hearts--;
       emit('spat', { player: p, king: this.king, last: this.hearts <= 0 });
-      if (this.hearts <= 0 && this.state === 'play') { this.phase = 'lost'; this.phaseT = 0; this.slow = 0.8; }
+      if (this.hearts <= 0 && this.state === 'play') { p.out = true; p.outT = this.t; p.outDir = this.king.dir; this.phase = 'lost'; this.phaseT = 0; this.slow = 0.8; }
     },
     shakeCeiling() {
       const n = this.course >= 5 ? 2 : 1;
@@ -239,7 +240,7 @@
       else if (this.state === 'play') {
         if (m.pause && this.phase !== 'lost') { this.paused = !this.paused; emit('pause', { on: this.paused }); }
         else if (this.paused && G.Input.key('KeyQ')) { this.saveHi(); this.toTitle(); }
-      } else if (this.phaseT > 1.4) {
+      } else if (this.phaseT > 0.8) {
         if (m.back) this.toTitle();
         else if (m.confirm || m.jump) {
           if (this.state === 'won') { this.state = 'play'; this.offerGifts(); this.king.set('idle'); this.king.level = 9; emit('seconds', {}); } else this.newRun(this.nPlayers);
@@ -259,7 +260,7 @@
       if (this.stop > 0) { this.stop = Math.max(0, this.stop - dt); emit('frozen', { dt }); return; }
       if (this.slow > 0) { this.slow = Math.max(0, this.slow - dt); dt *= 0.45; }
       this.phaseT += dt;
-      if (this.state === 'play') { this.courseT += dt; this.stats.time += dt; if (this.hint) this.hint.t += dt; }
+      if (this.state === 'play') { this.courseT += dt; this.stats.time += dt; if (this.hint) { this.hint.t += dt; if (this.hint.step === 2 && this.hint.t > 3.6) { this.hint.step = 3; this.hint.t = 0; } } }
       const k = this.king, solo = this.nPlayers === 1;
       const watching = this.state === 'title' || this.state === 'won';
       for (const q of G.PERCHES) { q.v = (q.v || 0) + ((q.kick || 0) * 60 - (q.dip || 0) * 260 - (q.v || 0) * 9) * dt; q.kick = 0; if (!q.dip) q.dip = 0; q.dip += q.v * dt; }
@@ -286,7 +287,7 @@
           }
           break;
         case 'gift':
-          for (const o of this.offers) { o.t += dt; const e = Math.min(1, o.t / 0.7), s = 1 - Math.pow(1 - e, 3); o.px = this.king.mouth.x + (o.tx - this.king.mouth.x) * s; o.py = this.king.mouth.y + (o.ty - this.king.mouth.y) * s + Math.sin(o.t * 2.2 + o.tx) * 3 * s + G.clamp((o.t - 5) * 3, 0, 40); }
+          for (const o of this.offers) { o.t += dt; const e = Math.min(1, o.t / 0.7), s = 1 - Math.pow(1 - e, 3); o.px = this.king.mouth.x + (o.tx - this.king.mouth.x) * s; o.py = this.king.mouth.y + (o.ty - this.king.mouth.y) * s + Math.sin(o.t * 2.2) * 2.5 * s + G.clamp((o.t - 4) * 4, 0, 40); }
           for (const p of this.players) for (const o of this.offers) if (this.phase === 'gift' && o.t > 0.75 && p.active && Math.hypot(p.x - o.px, p.y - 11 - o.py) < 27) this.takeGift(o, p);
           break;
         case 'next': if (this.phaseT > 1.1) this.startCourse(this.course + 1); break;

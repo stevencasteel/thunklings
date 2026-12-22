@@ -16,8 +16,8 @@
   const add = (o) => { if (FX.parts.length < MAX) FX.parts.push(Object.assign({ t: 0, life: 0.6, vx: 0, vy: 0, g: 0, drag: 0, r: 0, vr: 0 }, o)); };
   const dust = (x, y, n, sp = 40, size = 4) => { for (let i = 0; i < n; i++) add({ k: 'dust', x: x + rnd(-4, 4), y: y + rnd(-2, 1), vx: rnd(-sp, sp), vy: rnd(-sp * 0.55, 0), drag: 3.6, s: rnd(size * 0.6, size * 1.3), life: rnd(0.32, 0.7) }); };
   const chips = (x, y, n, sp = 120, cols = STONE) => { for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + rnd(-1.05, 1.05), v = rnd(sp * 0.4, sp); add({ k: 'chip', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 460, s: rnd(0.8, 2.1), r: rnd(0, 6), vr: rnd(-12, 12), c: cols[(R() * cols.length) | 0], life: rnd(0.55, 1) }); } };
-  const sparks = (x, y, n, sp, rgb, up = false) => { for (let i = 0; i < n; i++) { const a = up ? -Math.PI / 2 + rnd(-0.9, 0.9) : rnd(0, TAU), v = rnd(sp * 0.5, sp); add({ k: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, drag: 5, c: rgb, life: rnd(0.16, 0.34) }); } };
-  const stars = (x, y, n, sp, col = '#fff1b8') => { for (let i = 0; i < n; i++) { const a = rnd(0, TAU), v = rnd(sp * 0.4, sp); add({ k: 'star', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, drag: 3, s: rnd(2, 4), vr: rnd(-4, 4), c: col, life: rnd(0.35, 0.75) }); } };
+  const sparks = (x, y, n, sp, rgb, up = false) => { for (let i = 0; i < n; i++) { const a = up ? -Math.PI / 2 + rnd(-0.9, 0.9) : rnd(0, TAU), v = rnd(sp * 0.5, sp); add({ k: 'spark', x: x + Math.cos(a) * 8, y: y + Math.sin(a) * 8, vx: Math.cos(a) * v, vy: Math.sin(a) * v, drag: 5, c: rgb, life: rnd(0.16, 0.34) }); } };
+  const stars = (x, y, n, sp, col = '#fff1b8') => { for (let i = 0; i < n; i++) { const a = rnd(0, TAU), v = rnd(sp * 0.4, sp), o = rnd(6, 13); add({ k: 'star', x: x + Math.cos(a) * o, y: y + Math.sin(a) * o, vx: Math.cos(a) * v, vy: Math.sin(a) * v, drag: 3, s: rnd(2, 4), vr: rnd(-4, 4), c: col, life: rnd(0.35, 0.75) }); } };
   const ring = (x, y, r0, r1, rgb, life = 0.34, w = 2, flat = 1) => FX.rings.push({ x, y, r0, r1, rgb, life, w, flat, t: 0 });
   const light = (x, y, r, rgb, a = 0.7, life = 0.28) => FX.lights.push({ x, y, r, rgb, a, life, t: 0 });
   const shake = (v) => (FX.trauma = Math.min(1, Math.max(FX.trauma, v)));
@@ -38,8 +38,8 @@
   on('clap', (d) => { const y = G.Drum.y(d.x); chips(d.x, y - 4, 12, 260); dust(d.x, y, 8, 40, 5); sparks(d.x, y - 6, 12, 260, '255,240,200', true); light(d.x, y - 8, 52, '255,236,190', 0.8, 0.3); shake(0.42); });
   on('toss', (d) => dust(d.critter.x, d.critter.y, 2, 26, 3));
   on('plop', (d) => dust(d.critter.x, d.critter.y, 3, 34, 3));
-  on('split', (d) => { const e = d.critter; for (let i = 0; i < 9; i++) add({ k: 'drop', x: e.x, y: e.y - 8, vx: rnd(-110, 110), vy: rnd(-150, -20), g: 420, s: rnd(1.2, 2.6), c: ['#7fe0cf', '#5fc4b8', '#c8fff4'][i % 3], life: rnd(0.4, 0.7) }); });
-  on('snag', (d) => { sparks(d.x, d.y, 7, 150, '255,240,220'); light(d.x, d.y, 20, '255,214,190', 0.6, 0.16); });
+  on('split', (d) => { const e = d.critter; for (let i = 0; i < 9; i++) add({ k: 'drop', x: e.x, y: e.y - 8, vx: rnd(-110, 110), vy: rnd(-150, -20), g: 420, s: rnd(1.2, 2.6), c: ['#ff9ad0', '#e8609f', '#ffd4ea'][i % 3], life: rnd(0.4, 0.7) }); });
+  on('snag', (d) => { sparks(d.x, d.y, 5, 150, '255,240,220'); light(d.x, d.y, 20, '255,214,190', 0.6, 0.16); });
   on('snagPlayer', (d) => { stars(d.player.x, d.player.y - 11, 6, 120); shake(0.5); punch(0.05, d.player.x, d.player.y); });
   on('gulp', (d) => {
     const m = d.king.mouth, n = d.n;
@@ -98,12 +98,19 @@
   FX.back = function (c, t) { for (const m of FX.motes) G.Art.glow(c, m.x, m.y, m.r * 1.6, m.c, 0.3 + 0.25 * Math.sin(t * 1.7 + m.p)); };
   // impact light goes behind the actors, so it silhouettes them instead of washing them out
   FX.mid = function (c) { for (const l of FX.lights) { const k = 1 - l.t / l.life; G.Art.glow(c, l.x, l.y, l.r * (1.25 - 0.25 * k), l.rgb, l.a * k * k); } };
+  // a lopsided four-cornered splinter, so broken stone never reads as confetti
+  const SHARD = [-1.25, 0.1, -0.2, -0.85, 1.1, -0.35, 0.45, 0.8];
+  function shard(c, q) {
+    const s = q.s, a = Math.cos(q.r) * s, b = Math.sin(q.r) * s; c.beginPath();
+    for (let i = 0; i < 8; i += 2) c.lineTo(q.x + SHARD[i] * a - SHARD[i + 1] * b, q.y + SHARD[i] * b + SHARD[i + 1] * a);
+    c.fill();
+  }
   FX.front = function (c) {
     if (!dustCv) { dustCv = soft('206,194,214'); gasCv = soft('190,224,120'); }
     for (const q of FX.parts) {
       const k = q.t / q.life;
       if (q.k === 'dust') { const s = q.s * (0.7 + 1.1 * k); c.globalAlpha = (1 - k) * 0.72; c.drawImage(q.c === 'gas' ? gasCv : dustCv, q.x - s, q.y - s, s * 2, s * 2); }
-      else if (q.k === 'chip') { c.globalAlpha = Math.min(1, (1 - k) * 3); c.fillStyle = q.c; c.save(); c.translate(q.x, q.y); c.rotate(q.r); c.fillRect(-q.s, -q.s * 0.7, q.s * 2, q.s * 1.4); c.restore(); }
+      else if (q.k === 'chip') { c.globalAlpha = Math.min(1, (1 - k) * 3); c.fillStyle = q.c; shard(c, q); }
       else if (q.k === 'drop') { c.globalAlpha = Math.min(1, (1 - k) * 3); c.fillStyle = q.c; c.beginPath(); c.arc(q.x, q.y, q.s, 0, TAU); c.fill(); }
       else if (q.k === 'spark') { c.globalAlpha = 1 - k; c.strokeStyle = `rgb(${q.c})`; c.lineWidth = 1.2; c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(q.x - q.vx * 0.035, q.y - q.vy * 0.035); c.stroke(); }
       else if (q.k === 'star') { c.globalAlpha = Math.min(1, (1 - k) * 2); c.fillStyle = q.c; G.Art.starPath(c, q.x, q.y, q.s * (1 - k * 0.6), 4, 0.32, q.r); c.fill(); }

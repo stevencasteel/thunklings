@@ -9,7 +9,7 @@
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const approach = (v, t, d) => (v < t ? Math.min(v + d, t) : Math.max(v - d, t));
   const sign = (v) => (v < 0 ? -1 : 1);
-  const L = S.x0 + 6, R = S.x1 - 6;
+  const L = S.x0 + 6, R = S.x1 - 6, PL = S.x0 + 21, PR = S.x1 - 21; // thunklings stay clear of the logs, where you can see them
   G.clamp = clamp;
 
   // ------------------------------------------------------------------ Thunkling
@@ -79,7 +79,7 @@
         if (!inp.jump && this.vy < 0 && !this.cut) { this.vy *= P.jumpCut; this.cut = true; }
         const py = this.y;
         this.vy = Math.min(this.vy + P.grav * dt, P.maxFall);
-        this.x = clamp(this.x + this.vx * dt, L, R);
+        this.x = clamp(this.x + this.vx * dt, PL, PR);
         this.y += this.vy * dt;
         if (this.vy > 0) {
           if (g.king && g.king.tryBounce(this, py, g)) return;
@@ -91,7 +91,7 @@
 
       // --- on something
       this.coyote = P.coyote; this.airT = 0; this.pump = Math.max(0, this.pump - dt * 4);
-      this.x = clamp(this.x + this.vx * dt, L, R);
+      this.x = clamp(this.x + this.vx * dt, PL, PR);
       this.stride += Math.abs(this.vx) * dt;
       if (this.perch) {
         const q = this.perch;
@@ -130,7 +130,7 @@
     }
     slam(dt, g) {
       this.airT += dt;
-      this.x = clamp(this.x + this.vx * dt, L, R);
+      this.x = clamp(this.x + this.vx * dt, PL, PR);
       if (this.t < P.hang) { this.y += this.vy * dt; this.slamY = Math.min(this.slamY, this.y); return; }
       const py = this.y;
       this.vx = 0; this.vy = P.slamV; this.y += this.vy * dt; this.sx = 0.8; this.sy = 1.25;
@@ -216,8 +216,8 @@
       if (this.state === 'enter' && this.t > 0.9) this.set('walk');
       this.y = D().y(this.x);
       if (this.state === 'walk') {
-        if (this.x < L + 14) { this.x = L + 14; this.dir = 1; }
-        if (this.x > R - 14) { this.x = R - 14; this.dir = -1; }
+        if (this.x < PL + 5) { this.x = Math.max(this.x, L + 8); this.dir = 1; }
+        if (this.x > PR - 5) { this.x = Math.min(this.x, R - 8); this.dir = -1; }
         // nobody walks up to a hungry toad on purpose
         const near = k ? k.halfW + 26 : 0, dx = this.x - (k ? k.x : 0);
         if (k && Math.abs(dx) < near && dx * this.dir < 0) this.dir *= -1;
@@ -325,7 +325,7 @@
       } else if (this.state === 'carry') {
         const q = this.held, k = g.king;
         this.dir = k ? sign(k.x - this.x) : 1;
-        this.x = clamp(this.x + this.dir * 34 * dt, L, R);
+        this.x = clamp(this.x + this.dir * 34 * dt, PL, PR);
         this.y = Math.max(90, this.y - 74 * dt) + Math.sin(this.anim * 16) * 0.25;
         q.x = this.x; q.y = this.y + 20; q.airT += dt; q.facing = this.dir;
         if (this.t > 2.8) this.release(g, false);

@@ -24,7 +24,11 @@ module.exports = [
     },
   },
   {
-    files: ['tools/qa/*.js'],
+    files: ['tools/**/*.js'],
     languageOptions: { sourceType: 'commonjs', globals: { ...globals.node } },
+  },
+  { // its callbacks run inside the page
+    files: ['tools/promo.js'],
+    languageOptions: { globals: { G: 'readonly', QA: 'readonly' } },
   },
 ];

@@ -101,14 +101,19 @@
   }
   const PT = 3.6;
   function perches(c, t) {
+    let vine = '#5d7a34', rim = '#170b20', y0 = -20;
+    if (G.Game.state === 'title') { // on the title they fade out before they reach the words
+      y0 = 112; const f = (rgb) => { const q = c.createLinearGradient(0, 112, 0, 138); q.addColorStop(0, `rgba(${rgb},0)`); q.addColorStop(1, `rgba(${rgb},1)`); return q; };
+      vine = f('93,122,52'); rim = f('23,11,32');
+    }
     for (const q of G.PERCHES) {
       const y = q.y + (q.dip || 0), sway = Math.sin(t * 0.9 + q.x) * 0.8, l = q.x - q.w / 2;
       for (const s of [-1, 1]) { // vines up into the dark
         const x = q.x + s * (q.w / 2 - 6), tx = x + s * 9;
         c.lineCap = 'round';
-        for (const [w, col] of [[2.6, '#170b20'], [1.3, '#5d7a34']]) { c.beginPath(); c.moveTo(x, y + 1); c.bezierCurveTo(x - s * 2 + sway, y - 45, tx + sway * 2, y - 90, tx, -14); c.lineWidth = w; c.strokeStyle = col; c.stroke(); }
+        for (const [w, col] of [[2.6, rim], [1.3, vine]]) { c.beginPath(); c.moveTo(x, y + 1); c.bezierCurveTo(x - s * 2 + sway, y - 45, tx + sway * 2, y - 90, tx, -14); c.lineWidth = w; c.strokeStyle = col; c.stroke(); }
         c.fillStyle = '#7da544';
-        for (let i = 1; i < 6; i++) { const k = i / 6, vx = x + (tx - x) * k * k + sway * k, vy = y - 160 * k, d = i % 2 ? 1 : -1; c.beginPath(); c.ellipse(vx + d * 2, vy, 2.4, 1.1, d * 0.6, 0, TAU); c.fill(); }
+        for (let i = 1; i < 6; i++) { const k = i / 6, vx = x + (tx - x) * k * k + sway * k, vy = y - 160 * k, d = i % 2 ? 1 : -1; if (vy < y0) break; c.beginPath(); c.ellipse(vx + d * 2, vy, 2.4, 1.1, d * 0.6, 0, TAU); c.fill(); }
       }
       c.drawImage(perchArt(q.w), l - 4, y - PT - 3, q.w + 8, 25);
     }
@@ -122,26 +127,34 @@
   }
 
   // ------------------------------------------------------------------ the king's reach
-  function dome(c, g, t) {
+  // Quiet until something leaves the ground, then the whole dome lights up: that is dinner range.
+  function dome(c, g, t, dt) {
     const k = g.king;
     if (g.phase !== 'eat' || k.asleep || g.state !== 'play') return;
-    const danger = g.players.reduce((m, p) => Math.max(m, p.inReach && p.airborne ? 0.45 + 0.55 * p.lock : p.inReach ? 0.2 : 0), 0);
-    dome.a = (dome.a || 0) + ((0.16 + 0.55 * danger) - (dome.a || 0)) * 0.12;
+    const danger = g.players.reduce((m, p) => Math.max(m, p.inReach && p.airborne ? 0.4 + 0.6 * p.lock : 0), 0);
+    const food = g.critters.some((e) => e.state === 'air' && !e.dead), teach = g.hint && g.course === 0 ? 0.5 : 0;
+    dome.a = (dome.a || 0) + (Math.max(0.24, danger, food ? 0.85 : 0, teach) - (dome.a || 0)) * Math.min(1, dt * 9);
     const m = k.mouth, r = k.reach;
     dome.x = dome.x === undefined || Math.abs(dome.x - m.x) > 120 ? m.x : dome.x + (m.x - dome.x) * 0.1; dome.r = dome.r ? dome.r + (r - dome.r) * 0.1 : r;
-    c.save(); c.beginPath(); c.rect(-20, -20, W + 40, S.y + 18); c.clip();
-    c.setLineDash([2.2, 5.4]); c.lineDashOffset = -t * 5; c.lineCap = 'round'; c.lineWidth = 1.3;
-    c.strokeStyle = k.hangry || danger > 0.7 ? `rgba(255,96,72,${dome.a + 0.12})` : `rgba(255,226,196,${dome.a})`;
-    c.beginPath(); c.arc(dome.x, m.y, dome.r, Math.PI * 0.93, Math.PI * 2.07); c.stroke(); c.restore();
+    const rgb = k.hangry || danger > 0.7 ? '255,96,72' : '255,220,170';
+    c.save(); c.beginPath(); c.rect(-20, -20, W + 40, S.y + 24); c.clip();
+    c.beginPath(); c.arc(dome.x, m.y, dome.r, 0, TAU);
+    const q = c.createRadialGradient(dome.x, m.y, dome.r * 0.45, dome.x, m.y, dome.r); q.addColorStop(0, `rgba(${rgb},0)`); q.addColorStop(1, `rgba(${rgb},${0.13 * dome.a})`); c.fillStyle = q; c.fill();
+    c.setLineDash([3.4, 5]); c.lineDashOffset = -t * 6; c.lineCap = 'round'; c.lineWidth = 1.3 + 0.5 * dome.a; c.strokeStyle = `rgba(${rgb},${0.12 + 0.62 * dome.a})`; c.stroke(); c.restore();
   }
-  function kingShadow(c, k) {
-    if (k.leap) { // where he is about to land
-      const l = k.leap, f = k.state === 'leap' ? 1 : G.clamp(k.t / l.wind, 0, 1), w = k.halfW * (1.7 - 0.55 * (k.state === 'leap' ? k.t / l.dur : 0));
-      const y = G.Drum.y(l.x1);
-      c.save(); c.globalAlpha = 0.35 + 0.5 * f; c.lineWidth = 1.5; c.strokeStyle = '#ff5a44'; c.fillStyle = 'rgba(255,60,40,0.24)';
-      c.beginPath(); c.ellipse(l.x1, y - 0.5, w, 4.5, 0, 0, TAU); c.fill(); c.stroke();
-      const b = (k.anim * 2.4) % 1; c.globalAlpha *= 1 - b; c.beginPath(); c.ellipse(l.x1, y - 0.5, w * (0.4 + 0.6 * b), 4.5 * (0.4 + 0.6 * b), 0, 0, TAU); c.stroke(); c.restore();
-    }
+  // danger on the ground is always the same mark: a red lip on the stone, exactly as wide as the trouble
+  function mark(c, x, w, k, t) {
+    const x0 = Math.max(S.x0, x - w), x1 = Math.min(S.x1, x + w), y = G.Drum.y(x), b = Math.abs(Math.sin(t * 9));
+    c.save(); c.lineCap = 'round';
+    for (const [lw, a] of [[4.6, 0.3], [1.8, 0.95]]) { c.beginPath(); for (let q = x0; q <= x1; q += 3) c.lineTo(q, G.Drum.y(q) - 1); c.lineWidth = lw; c.strokeStyle = `rgba(255,70,52,${a * (0.35 + 0.65 * k)})`; c.stroke(); }
+    c.globalAlpha = 0.4 + 0.6 * k; c.fillStyle = '#ff4634'; c.strokeStyle = '#2a0818'; c.lineWidth = 1.2; c.lineJoin = 'round';
+    const h = 4 + Math.min(4, w * 0.06); c.beginPath(); c.moveTo(x - h, y - 7 - h - b * 3); c.lineTo(x + h, y - 7 - h - b * 3); c.lineTo(x, y - 6 - b * 3); c.closePath(); c.stroke(); c.fill(); c.restore();
+  }
+  function kingShadow(c, k, t) {
+    if (!k.leap) return; // where he is about to land
+    const l = k.leap, f = k.state === 'leap' ? k.t / l.dur : 0;
+    if (k.state === 'leap') { const y = G.Drum.y(l.x1); c.save(); c.globalAlpha = 0.25 + 0.5 * f; c.fillStyle = '#12040e'; c.beginPath(); c.ellipse(l.x1, y + 0.5, k.halfW * (0.5 + 0.7 * f), 3.4, 0, 0, TAU); c.fill(); c.restore(); }
+    mark(c, l.x1, k.halfW + 4, k.state === 'leap' ? 1 : G.clamp(k.t / l.wind, 0, 1), t);
   }
   function craving(c, g, t) {
     const k = g.king; if (!k.craving || g.phase !== 'eat' || k.state === 'leap') return;
@@ -160,9 +173,18 @@
       c.save(); c.globalAlpha = 0.25 + 0.65 * k; c.setLineDash([3, 4]); c.lineDashOffset = -t * 40; c.lineWidth = 1.3; c.strokeStyle = '#ff5a44'; c.beginPath(); c.moveTo(e.x, y0); c.lineTo(e.aim.x, e.aim.y); c.stroke(); c.restore();
     }
     for (const r of g.rocks) {
-      const y = G.Drum.y(r.x), k = r.state === 'warn' ? r.t / r.warn : 1;
-      c.save(); c.globalAlpha = 0.35 + 0.5 * k; c.strokeStyle = '#ff5a44'; c.lineWidth = 1.4; c.beginPath(); c.ellipse(r.x, y - 0.5, 15 - 5 * k, 3.4 - k, 0, 0, TAU); c.stroke(); c.restore();
+      mark(c, r.x, 13, r.state === 'warn' ? r.t / r.warn : 1, t);
     }
+  }
+
+  // the last heart: only the hat comes back out, and the first critter to wander past walks off with it
+  function lastHat(c, p, t) {
+    if (t - p.outT > 1.6 && !(p.thief && !p.thief.dead)) p.thief = G.Game.critters.find((e) => !e.dead && e.state === 'walk' && ['grub', 'blob', 'mole', 'quill'].includes(e.type) && Math.abs(e.x - p.hatX) < 9);
+    const e = p.thief;
+    if (e && !e.dead) { G.Art.hat(c, p.idx, e.x + e.dir * 2, e.y - e.h * 0.92, 15, Math.sin(t * 7) * 0.07); return; }
+    const u = t - p.outT, k = G.clamp(u / 0.75, 0, 1), x1 = G.clamp(p.x + p.outDir * 62, 62, W - 62), x = p.x + (x1 - p.x) * k;
+    const y1 = G.Drum.y(x) + 1, y = p.y + (y1 - p.y) * k * k - Math.sin(Math.PI * k) * 34, settle = Math.max(0, u - 0.75);
+    p.hatX = x; G.Art.shadow(c, x, y, 24); G.Art.hat(c, p.idx, x, y, 21, (1 - k) * -9 * p.outDir + 0.32 * Math.sin(settle * 13) * Math.exp(-settle * 3.2));
   }
 
   let mood = 0, lastT = 0;
@@ -187,12 +209,12 @@
       bg('lit', 0.8 * Math.min(1, G.Drum.energy * 1.1), 'lighter', 0.52); // the ceiling crystals ring with every thunk
       FX.back(c, t);
       perches(c, t);
-      dome(c, g, t);
+      dome(c, g, t, dt);
       // heads in the ground go behind the skin
       for (const p of g.players) if (p.state === 'stuck') A.player(c, p, t);
       skin(c, g, t);
       for (const p of g.players) preview(c, p);
-      kingShadow(c, g.king);
+      kingShadow(c, g.king, t);
       A.shadow(c, g.king.x, g.king.y, g.king.shownH * 1.35);
       for (const e of g.critters) if (e.state !== 'hang' && e.state !== 'enter') A.shadow(c, e.x, e.y, e.w * 1.25);
       for (const p of g.players) if (!p.out && p.state !== 'stuck' && !p.perch) A.shadow(c, p.x, p.y, 17);
@@ -205,8 +227,13 @@
       logs(c);
       for (const r of g.rocks) A.rock(c, r, t);
       A.tongue(c, g.king);
-      for (const e of g.critters) if (!(e.state === 'hang' || e.state === 'walk' || e.state === 'dazed' || e.state === 'enter')) A.critter(c, e, t);
+      for (const e of g.critters) if (!(e.state === 'hang' || e.state === 'walk' || e.state === 'dazed' || e.state === 'enter')) {
+        if (e.state === 'air' && g.phase === 'eat' && g.king.inReach(e)) { e.seen = true; A.glow(c, e.x, e.y - e.h / 2, 17, '255,214,140', 0.55); }
+        A.critter(c, e, t);
+      }
       for (const p of g.players) if (p.state !== 'stuck' && !(p.state === 'caught' && g.king.meal)) { A.player(c, p, t); A.lockOn(c, p, t); }
+      A.wrap(c, g.king);
+      for (const p of g.players) if (p.out) lastHat(c, p, t);
       craving(c, g, t);
       FX.front(c, t);
     },

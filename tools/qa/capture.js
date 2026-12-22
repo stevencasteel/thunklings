@@ -85,8 +85,8 @@ function serve() {
 
   // perf: realtime-equivalent frame cost in the busiest combat scenario
   let perf = null;
-  if (!soakOnly) phase = 'perf'; // the perf probe reads pixels back every frame; Chromium warns about that
-  try {
+  phase = 'perf'; // the perf probe reads pixels back every frame; Chromium warns about that
+  if (!soakOnly) try {
     perf = await page.evaluate(() => { window.QA.run('11_coop_rush'); return window.QA.perf(240); });
   } catch (e) { pageErrors.push(`[perf] ${e.message || e}`); }
   await page.waitForTimeout(50);
@@ -96,6 +96,7 @@ function serve() {
   if (doSoak) {
     try { soak = await page.evaluate(() => window.QA.soak(4)); } catch (e) { pageErrors.push(`[soak] ${e.message || e}`); }
   }
+  if (soak) for (const r of soak.runs) if (r.end === 'play') pageErrors.push(`[soak] ${r.players}P skill ${r.skill} never finished (stuck at course ${r.course})`);
   const inPage = await page.evaluate(() => window.QA.log);
   const canvas = await page.evaluate(() => ({ width: window.G.Main.canvas.width, height: window.G.Main.canvas.height, scale: window.G.Main.scale }));
   await browser.close();
@@ -123,5 +124,5 @@ function serve() {
   if (perf) console.log(`perf: frame avg ${perf.frameMs.avg} ms  p95 ${perf.frameMs.p95} ms (update ${perf.updateMs.avg} / render ${perf.renderMs.avg})`);
   if (soak) console.log(`soak: errors ${soak.errorsDuringSoak}\n` + soak.runs.map((r) => `  ${r.players}P skill ${r.skill}: ${r.end} at course ${r.course}, ${r.seconds}s, score ${r.score}, best x${r.bestMouthful}, swallowed ${r.swallowed}, rampages ${r.rampages}`).join('\n'));
   for (const e of [...consoleErrors, ...pageErrors, ...failedRequests, ...badResponses].slice(0, 10)) console.log('  ! ' + e.split('\n')[0]);
-  process.exit(errorCount ? 1 : 0);
+  process.exit(errorCount || pageErrors.length ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });

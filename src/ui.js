@@ -133,8 +133,21 @@
     for (const [w, col] of [[5, PLUM], [2.4, '#ffc24a']]) { c.beginPath(); c.moveTo(-7, 9); for (let i = 0; i < 4; i++) { c.lineTo(7, 6.4 - i * 3.6); c.lineTo(-7, 4.4 - i * 3.6); } c.lineWidth = w; c.strokeStyle = col; c.stroke(); }
     c.beginPath(); c.ellipse(0, -9, 9, 3.4, 0, 0, TAU); c.lineWidth = 2; c.strokeStyle = PLUM; c.fillStyle = '#9b94ac'; c.fill(); c.stroke(); c.restore();
   }
+  function balloon(c, x, y, s) { // a grub on a balloon
+    G.Art.icon(c, 'grub', x, y + s * 0.5, s * 0.42);
+    c.save(); c.translate(x, y - s * 0.2); c.lineCap = 'round'; c.beginPath(); c.moveTo(0, s * 0.18); c.quadraticCurveTo(s * 0.06, s * 0.28, 0, s * 0.36); c.lineWidth = s * 0.05; c.strokeStyle = '#fff1d8'; c.stroke();
+    c.beginPath(); c.ellipse(0, -s * 0.06, s * 0.24, s * 0.28, 0, 0, TAU); c.lineWidth = s * 0.1; c.strokeStyle = PLUM; c.stroke(); c.fillStyle = '#ff5476'; c.fill();
+    c.beginPath(); c.ellipse(-s * 0.08, -s * 0.16, s * 0.05, s * 0.08, 0.5, 0, TAU); c.fillStyle = 'rgba(255,255,255,0.85)'; c.fill(); c.restore();
+  }
+  function waves(c, x, y, s) { // one wave after another
+    c.save(); c.translate(x, y + s * 0.2); c.lineCap = 'round'; c.lineJoin = 'round';
+    for (const [k, col] of [[1, '#54f0e0'], [0.56, '#ffbe54']]) for (const [w, q] of [[s * 0.22, PLUM], [s * 0.12, col]]) { c.beginPath(); c.moveTo(-s * 0.5, 0); c.quadraticCurveTo(-s * 0.26 * k, 0, -s * 0.15 * k, -s * 0.3 * k); c.quadraticCurveTo(0, -s * 0.72 * k, s * 0.15 * k, -s * 0.3 * k); c.quadraticCurveTo(s * 0.26 * k, 0, s * 0.5, 0); c.lineWidth = w; c.strokeStyle = q; c.stroke(); }
+    c.restore();
+  }
   function giftIcon(c, id, x, y, s) {
     const k = G.GIFTS[id].icon;
+    if (k === 'balloon') return balloon(c, x, y, s);
+    if (k === 'waves') return waves(c, x, y, s);
     if (k === 'heart') return heart(c, x, y, s, true);
     if (k === 'spring') return spring(c, x, y, s);
     const im = G.IMG[k]; if (!im) return;
@@ -160,7 +173,7 @@
   G.on('gulp', (d) => {
     if (G.Game.state === 'title') return;
     const k = d.king, x = clamp(k.x, 60, W - 60), y = k.y - k.h * 1.2 - 12;
-    if (d.pts > 0) say(x, y, `+${d.pts}`, 8 + Math.min(8, d.n * 1.4), d.n >= 3 ? ST.big : ST.white, { life: 1.1 });
+    if (d.pts > 0) say(x, y, `+${d.pts.toLocaleString('en-US')}`, 8 + Math.min(8, d.n * 1.4), d.n >= 3 ? ST.big : ST.white, { life: 1.1 });
     if (d.n >= 2) say(x + 6, y - 14 - d.n, d.n >= 7 ? `x${d.n} BANQUET!` : d.n >= 5 ? `x${d.n} FEAST!` : `x${d.n}`, 12 + Math.min(12, d.n * 1.8), d.n >= 5 ? ST.red : ST.big, { life: 1.25, tilt: -0.06, pop: true });
     if (d.craved) say(x - 34, y - 2, 'YUM!', 11, ST.green, { tilt: 0.1, pop: true });
     if (d.calmed) UI.toast = { str: 'Phew. He\u2019s calm. For now.', t: 0, life: 2.2, st: ST.green };
@@ -168,13 +181,16 @@
   G.on('thunk', (d) => { if (G.Game.state === 'play' && d.kind === 'thunk' && !d.aftershock && d.a > 16.5) say(d.x, G.SKIN.y - 40, 'THUNK!', 15, ST.big, { life: 0.6, rise: 8, pop: true, tilt: (d.x % 2 ? 1 : -1) * 0.08 }); });
   G.on('clap', (d) => say(d.x, G.SKIN.y - 48, 'CLAP!', 14, ST.teal, { life: 0.75, pop: true }));
   G.on('tooHeavy', (d) => { if (!UI.words.some((w) => w.str === 'too heavy!')) say(d.critter.x, d.critter.y - 24, 'too heavy!', 7.5, ST.body, { life: 0.8, rise: 8 }); });
-  G.on('spat', (d) => say(d.king.mouth.x + d.king.dir * 22, d.king.mouth.y - 14, 'BLEH!', 15, ST.green, { pop: true, tilt: -0.1 }));
+  let farT = -9;
+  G.on('toss', (d) => { d.critter.seen = false; });
+  G.on('plop', (d) => { const g = G.Game, e = d.critter, k = g.king; if (g.state !== 'play' || g.phase !== 'eat' || e.seen || !e.by || !e.soft || e.type === 'wisp' || k.asleep || g.t - farT < 2.5) return; farT = g.t; say(e.x, e.y - 20, 'out of reach!', 7.5, ST.body, { life: 0.9, rise: 8 }); });
+  G.on('spat', (d) => say(d.king.mouth.x + d.king.dir * 22, d.king.mouth.y - 14, d.last ? 'PTOO!' : 'BLEH!', 15, ST.green, { pop: true, tilt: -0.1 }));
   G.on('whiff', (d) => say(d.player.x, d.player.y - 34, 'phew!', 7.5, ST.body, { life: 0.7, rise: 8 }));
   G.on('spicy', (d) => say(d.king.x, d.king.y - d.king.h * 1.3, 'HOT! HOT! HOT!', 13, ST.red, { pop: true }));
   G.on('brainfreeze', (d) => say(d.king.x, d.king.y - d.king.h * 1.35, 'BRAIN FREEZE', 13, ST.ice, { pop: true, life: 1.6, rise: 8 }));
   G.on('hangry', () => { UI.toast = { str: 'HANGRY!', t: 0, life: 1.7, st: ST.red, size: 26, sub: 'Feed him before he feeds himself', y: 50 }; });
   G.on('burp', (d) => say(clamp(d.king.mouth.x + d.king.dir * 40, 90, W - 90), d.king.mouth.y - 26, 'BUUURP!', 26, ST.green, { pop: true, life: 1.4, rise: 12, tilt: -0.05 }));
-  G.on('gifts', () => { UI.toast = { str: 'He burped up some treasure. Jump into one to keep it.', t: 0, life: 99, st: ST.white, size: 10, gift: true }; });
+  G.on('gifts', () => { UI.toast = { str: 'A present! Jump into one to keep it', t: 0, life: 99, st: ST.white, size: 13, gift: true }; });
   G.on('gift', (d) => { UI.toast = { str: d.gift.name + '!', t: 0, life: 1.1, st: ST.teal, size: 17 }; });
   G.on('snuff', (d) => { if (d.by && d.by.isPlayer) say(d.critter.x, d.critter.y - 18, '+150', 8, ST.white); });
   G.on('mute', (d) => { UI.toast = { str: d.muted ? 'Sound off' : 'Sound on', t: 0, life: 1, st: ST.white, size: 11 }; });
@@ -203,9 +219,17 @@
     P.forEach((col, i) => q.addColorStop(i / 2, col)); c.fillStyle = q;
     const fw = w * v, wob = Math.sin(t * 5) * 0.8; c.beginPath(); c.moveTo(x, y - h); c.lineTo(x + fw + wob, y - h / 2); c.quadraticCurveTo(x + fw - wob * 2.4, y, x + fw + wob, y + h / 2); c.lineTo(x, y + h); c.fill();
     c.fillStyle = 'rgba(255,255,255,0.32)'; c.fillRect(x, y - h / 2 + 1.2, fw, 1.7);
-    c.fillStyle = 'rgba(28,11,38,0.55)'; c.fillRect(x + w * G.KING.hungry - 0.5, y - h / 2, 1, h); c.restore();
+    if (hot) { c.fillStyle = 'rgba(255,214,140,0.9)'; c.fillRect(x + w * G.KING.hungry - 0.6, y - h / 2, 1.2, h); } // feed him to here to calm him
+    c.restore();
+    // what a full belly is for
+    const near = !hot && v > 0.72 && g.phase === 'eat', gx = x + w + 1, gr = 9 + (near ? Math.abs(Math.sin(t * 6)) * 1.6 : 0);
+    if (near) G.Art.glow(c, gx, y, 20, '150,240,255', 0.6);
+    c.beginPath(); c.arc(gx, y, gr * 0.86, 0, TAU); c.fillStyle = '#1b4a5a'; c.fill(); c.drawImage(G.IMG.bubble, gx - gr, y - gr, gr * 2, gr * 2);
+    G.Art.starPath(c, gx, y + 0.4, 4.6, 5, 0.48); c.lineJoin = 'round'; c.lineWidth = 1.6; c.strokeStyle = PLUM; c.stroke(); c.fillStyle = '#ffd35a'; c.fill();
     face(c, x - 5, y, 11 + (low ? Math.abs(Math.sin(t * 7)) * 0.9 : 0), hot || low ? 'open' : v > 0.8 ? 'full' : 'calm');
     if (hot) T(c, 'HANGRY!', x + w / 2 + 4, y, 8.5, ST.red, 'center');
+    else if (low && g.phase === 'eat') T(c, 'HUNGRY\u2026', x + w * 0.62, y, 7.5, ST.red, 'center', 0.6 + 0.4 * Math.sin(t * 8));
+    else if (near) T(c, 'ALMOST FULL!', x + w * 0.44, y, 7.5, ST.white, 'center', 0.9 + 0.1 * Math.sin(t * 8));
     const n = G.COURSES.length; // courses served
     if (!g.endless) for (let i = 0; i < n; i++) { c.beginPath(); c.arc(W / 2 + (i - (n - 1) / 2) * 7, y + 12, i === g.course ? 2 : 1.4, 0, TAU); c.fillStyle = i < g.course ? '#ffc64a' : i === g.course ? '#fff6dc' : 'rgba(164,147,196,0.45)'; c.fill(); }
     c.restore();
@@ -243,20 +267,22 @@
     const lines = [
       [touch() ? 'Tap to jump. Tap again in the air to dive.' : 'JUMP, then press it again in the air to DIVE', 'The ground is a drum. Thunk it with your head.'],
       ['Get a grub between you and the king', 'then thunk it into the air'],
+      ['He loved it. Fill his belly', 'and he\u2019ll burp you up a present'],
       ['Anything in the air is dinner.', 'Even you.'],
     ][h.step];
-    if (!lines || (h.step === 2 && h.t > 4.2)) return;
-    const a = Math.min(1, (h.t - (h.step === 0 ? 3.2 : 0.3)) * 3) * (h.step === 2 ? Math.min(1, (4.2 - h.t) * 2) : 1); if (a <= 0) return;
-    T(c, lines[0], W / 2, 52, 13, ST.white, 'center', a); T(c, lines[1], W / 2, 68, h.step === 2 ? 15 : 9, h.step === 2 ? ST.red : ST.gold, 'center', a);
+    if (!lines || (h.step === 3 && h.t > 4.2)) return;
+    const a = Math.min(1, (h.t - (h.step === 0 ? 3.2 : 0.3)) * 3) * (h.step === 3 ? Math.min(1, (4.2 - h.t) * 2) : 1); if (a <= 0) return;
+    T(c, lines[0], W / 2, 52, 13, ST.white, 'center', a); T(c, lines[1], W / 2, 68, h.step === 3 ? 15 : 9, h.step === 3 ? ST.red : ST.gold, 'center', a);
   }
   function gifts(c, g, t) {
-    if (g.phase !== 'gift' && g.phase !== 'next') return;
+    if (g.phase !== 'gift' && g.phase !== 'next') { gifts.a = 0; return; }
+    gifts.a = (gifts.a || 0) + ((g.phase === 'gift' ? 0.42 : 0) - (gifts.a || 0)) * 0.08; dim(c, gifts.a);
     for (const o of g.offers) {
       if (o.px === undefined || o.popped) continue;
       const gi = G.GIFTS[o.id], s = ease(o.t / 0.7), r = 21 * s * (1 + Math.sin(t * 3 + o.tx) * 0.02), a = clamp((o.t - 0.55) * 4, 0, 1);
       G.Art.glow(c, o.px, o.py, r * 1.7, '150,240,255', 0.3);
       c.globalAlpha = 0.8; c.drawImage(G.IMG.bubble, o.px - r, o.py - r, r * 2, r * 2); c.globalAlpha = 1; giftIcon(c, o.id, o.px, o.py, 22 * s);
-      const tx = clamp(o.px, 62, W - 62); T(c, gi.name, tx, o.py - 35, 10.5, ST.big, 'center', a); T(c, gi.desc, tx, o.py - 25, 6.6, ST.body, 'center', a);
+      T(c, gi.name, o.px, o.py - 38, 10.5, ST.big, 'center', a); T(c, gi.desc, o.px, o.py - 27.5, 6.6, ST.body, 'center', a);
     }
   }
 
@@ -284,22 +310,26 @@
     const it = [['EATEN', s.eaten], ['BEST MOUTHFUL', 'x' + s.chain], ['THUNKS', s.thunks], ['TIMES SWALLOWED', s.swallowed], ['TIME', `${m}:${sec}`]];
     it.forEach(([l, v], i) => { const x = W / 2 + (i - 2) * 76, k = a * clamp((g.phaseT - 0.5 - i * 0.12) * 4, 0, 1); T(c, String(v), x, y, 14, ST.white, 'center', k); T(c, l, x, y + 13, 6.6, ST.soft, 'center', k); });
   }
+  // both endings: the words up top, the punchline on the drum below
+  const curtain = (c, k, a) => { const q = c.createLinearGradient(0, 0, 0, 170); q.addColorStop(0, `rgba(14,5,26,${a * k})`); q.addColorStop(0.62, `rgba(14,5,26,${a * 0.8 * k})`); q.addColorStop(1, 'rgba(14,5,26,0)'); c.fillStyle = q; c.fillRect(0, 0, W, 170); };
+  function tally(c, g, k, line, st) {
+    T(c, g.score.toLocaleString('en-US'), W / 2, 53, 21, ST.white, 'center', k);
+    T(c, line, W / 2, 70, 9.5, st, 'center', k);
+    stats(c, g, 89, 1);
+  }
+  const again = (c, g, t, a, b) => { if (g.phaseT > 0.7) T(c, touch() ? a : b, W / 2, H - 9, 10, ST.gold, 'center', blink(t) * Math.min(1, (g.phaseT - 0.7) * 3)); };
   function over(c, g, t) {
-    const k = ease(g.phaseT / 0.5); dim(c, 0.76 * k);
-    T(c, 'STILL HUNGRY', W / 2, 52, 34, ST.red, 'center', k, 0.8 + 0.2 * outBack(g.phaseT / 0.4));
-    T(c, `You made it to course ${g.course + 1}: ${g.def.name.toLowerCase()}`, W / 2, 77, 9, ST.body, 'center', k);
-    T(c, g.score.toLocaleString('en-US'), W / 2, 108, 27, ST.big, 'center', k);
-    T(c, g.newBest ? 'NEW BEST!' : `best ${g.hi.toLocaleString('en-US')}`, W / 2, 127, 9, g.newBest ? ST.teal : ST.soft, 'center', k);
-    stats(c, g, 160, 1);
-    if (g.phaseT > 1.4) T(c, touch() ? 'Tap to serve him again' : 'JUMP to serve him again     ESC for title', W / 2, H - 10, 10, ST.gold, 'center', blink(t));
+    const k = ease(g.phaseT / 0.5); curtain(c, k, 0.86);
+    T(c, 'STILL HUNGRY', W / 2, 26, 28, ST.red, 'center', k, 0.8 + 0.2 * outBack(g.phaseT / 0.4));
+    tally(c, g, k, g.newBest ? 'NEW BEST!' : `Course ${g.course + 1} of ${G.COURSES.length}: ${g.def.name.toLowerCase()}`, g.newBest ? ST.teal : ST.body);
+    again(c, g, t, 'Tap to serve him again', 'JUMP to serve him again     ESC for title');
   }
   function won(c, g, t) {
-    const k = ease(g.phaseT / 0.7), q = c.createLinearGradient(0, 0, 0, 180); q.addColorStop(0, `rgba(14,5,26,${0.72 * k})`); q.addColorStop(1, 'rgba(14,5,26,0)'); c.fillStyle = q; c.fillRect(0, 0, W, 190);
+    const k = ease(g.phaseT / 0.7); curtain(c, k, 0.78);
     T(c, 'THE KING SLEEPS', W / 2, 26, 28, ST.big, 'center', k, 0.8 + 0.2 * outBack(g.phaseT / 0.5));
-    T(c, g.score.toLocaleString('en-US'), W / 2, 52, 21, ST.white, 'center', k);
-    T(c, (g.newBest ? 'NEW BEST!   ' : '') + g.rank(), W / 2, 69, 10.5, ST.teal, 'center', k);
-    stats(c, g, 88, 1);
-    if (g.phaseT > 1.4) T(c, touch() ? 'Tap for seconds (endless)' : 'JUMP for seconds (endless)     ESC for title', W / 2, H - 10, 10, ST.gold, 'center', blink(t));
+    tally(c, g, k, `Rank: ${g.rank()}`, ST.gold);
+    if (g.newBest) { c.save(); c.translate(W / 2 + 92, 50); c.rotate(-0.12); T(c, 'NEW BEST!', 0, 0, 10, ST.teal, 'center', k, 1 + 0.05 * Math.sin(t * 6)); c.restore(); }
+    again(c, g, t, 'Tap for seconds (endless)', 'JUMP for seconds (endless)     ESC for title');
   }
   function snore(c, g, t) {
     if (g.king.state !== 'sleep') return;
@@ -321,6 +351,6 @@
     hud(c, g, t);
     if (g.paused) return pause(c);
     if (UI.banner && g.phase === 'eat') banner(c, UI.banner, t); else coach(c, g);
-    if (UI.toast) toast(c, UI.toast, UI.toast.gift ? H - 9 : UI.toast.y || (UI.banner ? 104 : 60));
+    if (UI.toast) toast(c, UI.toast, UI.toast.gift ? 50 : UI.toast.y || (UI.banner ? 104 : 60));
   };
 })();

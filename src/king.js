@@ -108,7 +108,7 @@
     // Anything airborne in reach. Critters are snapped up almost at once; thunklings get a fair warning.
     watch(dt, g) {
       const busy = !this.canLash;
-      const lockT = (this.hangry ? K.lockHangry : K.lock) - K.lockGrow * this.level + (g.hint && g.hint.step < 2 ? 0.5 : 0); // patient until you know the rule
+      const lockT = (this.hangry ? K.lockHangry : K.lock) - K.lockGrow * this.level + (g.hint && g.hint.step < 3 ? 0.5 : 0); // patient until you know the rule
       let prey = null;
       for (const p of g.players) {
         p.inReach = !p.out && g.phase === 'eat' && !this.asleep && this.inReach(p);
