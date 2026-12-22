@@ -83,7 +83,7 @@
         // the king is heavy: waves lose power squeezing past underneath him
         if (king && king.grounded && p.kind !== 'king' && (p.x0 - king.x) * (p.x - king.x) <= 0) p.a *= V.kingDamp;
         // frost is rigid: a strong wave shatters it and limps on, a weak one just stops
-        if (this.isIce(p.x) && !p.echoIce) {
+        if (this.isIce(p.x)) {
           if (p.a >= 9) { this.crackIce(p.x, 14); p.a *= 0.6; } else { p.a = 0; G.emit('iceStop', { x: p.x }); }
         }
       }
