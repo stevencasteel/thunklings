@@ -60,3 +60,6 @@ Notes: the hero "run1" frame came back as a standing pose, so the run cycle is
 `run2, run3, run4, run3` from the sheet (renamed 1-4). The bat's hang frame had a
 perch stick drawn above it, which was cropped off. The blob's size reference is
 `walk2` (walk1 is the squashed pose).
+
+`assets/shelf/` holds painted art the current game no longer draws (floor strip, Quake Stone, coin,
+single-pose fallbacks). It isn't loaded and can be left out of builds.

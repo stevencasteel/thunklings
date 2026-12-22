@@ -1,91 +1,70 @@
-# THUNKLINGS — Design Notes
+# Thunklings: design notes
 
-A single-screen "bonk-from-below" arena platformer in the lineage of the 1983
-arcade *Mario Bros.* and its 1997 Mac descendant *Bonkheads* (1 A.M. Productions /
-Aspyr). This is an **original game built on that mechanical core**: names,
-characters, art and audio are all new and generated procedurally in code.
+## One rule
 
-## What the originals did (research summary)
+> **Anything airborne is dinner.**
 
-| Source game | Mechanic kept here |
-|---|---|
-| Mario Bros. (1983) | Enemies emerge from top pipes, walk down the tiers, exit bottom pipes and re-emerge faster |
-| Mario Bros. | You can't jump on enemies: bump the platform beneath them, then kick them off while flipped |
-| Mario Bros. | Flipped enemies wake up angrier; bumping a flipped enemy rights it again |
-| Mario Bros. | POW block (here: **Quake Stone**), limited charges, flips every grounded enemy |
-| Mario Bros. | Last enemy of a wave goes into a frenzy; fireballs appear if you stall |
-| Mario Bros. | Ice-freezer enemy that makes platforms slippery; two-hit "angry" enemy; airborne hopper |
-| Bonkheads | Two-player co-op, Pac-Man style left/right screen wrap |
-| Bonkheads | Enemies come from all directions — several animal-type pests, incl. flying ones |
-| Bonkheads | Cash collected in play is spent on upgrades; power-up gems |
-| Bonkheads | Easy / Medium / Hard; bosses (Bonkheads had three giant bosses across 12 realms) |
+Everything in the game is a consequence of that sentence.
 
-Bonkheads spread ~144 levels across 12 themed realms. **Thunklings distills that
-into one realm (The Hollow), 12 waves, one boss**, looping at higher speed.
+* It's how you **score**: get critters off the ground near the king.
+* It's how you **lose**: you have to leave the ground to do your job.
+* It's how **hazards** work: nothing deals damage. A Quillback, a Stingwing, a falling rock, your
+  partner's wave and the king's own stomp all do the same thing: they knock you into the air. Far
+  from the king that's slapstick. Close to him it's lunch.
 
-## Wave structure (one loop)
+## One verb
 
-| # | Wave | New threat |
+The **thunk**: jump, flip, dive skull-first. The ground is an elastic skin, and the impact splits
+into two waves that roll outward.
+
+* Height is power, so the strongest play is also the longest time in the air.
+* Direction comes from where you stand. Waves push away from you, so get *behind* the food.
+* Waves add up, echo off the logs, die on ice and clap when they collide, so timing two of them is a
+  real skill. The rebound, the perches and the king's back are three different ways to gain height.
+
+## One meter
+
+The belly has two ends. Fill it and the course is won. Empty it and he goes **hangry**: he hunts,
+stomps tidal waves and shakes the ceiling loose until he's fed. His own stomps toss critters too, so
+a rampage tends to feed itself out. It's a crisis, not a death spiral.
+
+## Mouthfuls
+
+The tongue chains from catch to catch, so one good thunk through a crowd goes down in one lash.
+Points grow with the square of the mouthful, and the belly gets a bonus as well. Feeding him one grub
+at a time is safe and slow. Letting a crowd build while the belly drains is the whole game.
+
+## Courses
+
+| # | Adds | What it teaches |
 |---|---|---|
-| 1 | The Hollow Wakes | Mudgrub (basic walker) |
-| 2 | Prickly Neighbors | Quillback (needs 2 bonks) |
-| 3 | **Bonus**: Glimmer Hunt → **Shop** | |
-| 4 | Wings in the Dark | Stingwing (hopper; only bonkable on landing) |
-| 5 | Diggers Below | Tunneler (burrows, invulnerable underground) |
-| 6 | The Cold Creep | Rimecrawler (freezes tiles; one bonk shatters) |
-| 7 | Danglers | Dangler (hangs under ledges, dive-bombs; bonk its perch) |
-| 8 | **Bonus**: Glimmer Rush → **Shop** | |
-| 9 | Split Decisions | Splitblob (splits into two Bloblets if it wakes) |
-| 10 | The Hollow Hungers | everything |
-| 11 | Last Light → **Shop** | everything, more of it |
-| 12 | **GORGEMAW, the Hollow King** | boss |
+| 1 | Mudgrub | stand behind it, thunk it at the king |
+| 2 | Splitblob | hit it hard: it splits, and two bites beat one |
+| 3 | Tunneler | heavy, so go and find some height |
+| 4 | Quillback | bops you on contact; first thunk flips it, the second serves it |
+| 5 | Rimecrawler | its ice stops waves; eating it freezes the king (useful in a rampage) |
+| 6 | Stingwing | already airborne, so lure it past him |
+| 7 | Cinderwisp | the one thing he must *not* eat: snuff it with any wave |
+| 8 | Dangler | carries you up to tongue height; thunk to break free |
+| 9 | the feast | everything, and he starts hangry |
 
-Anti-stall hazard on any wave: **Cinderwisp** bouncing fireball, snuffed by a bonk.
+He grows every course, so his reach and his weight on the skin grow with him.
 
-## The boss — Gorgemaw
+Between courses he burps up three gifts and you touch one. No shop, no currency, no menu.
 
-* Patrols the center ledge, leaps to the floor with a **stomp** (stuns grounded
-  players — jump to dodge), spits minions, charges along the floor.
-* **Crack meter**: bonk the ledge under it (reachable from the outer ends of the
-  low tier) 3 times quickly, kick dazed minions into it (+1), or hit the Quake
-  Stone (instant). Full crack → flips belly-up.
-* While belly-up, **touch it** to deal damage. 3 HP (4 on Hard). Each hit
-  escalates: more minions, Quillbacks, then Cinderwisps.
-* **Every leap is telegraphed**: a short wind-up crouch, then a landing marker on the
-  target ledge stays up through the jump. From phase II leaps aim at players.
-* **Phases change the arena**: from phase II the ceiling drops stalactites (each with
-  a warning mark on the ledge below) on every wind-up and phase change, and the ledges
-  and floor visibly crack. Phase III adds a timed drip and more breakage.
-* **Knockout**: the killing blow freezes the frame, then the boss pops through its
-  death throes before the realm-cleared results screen (run stats, new high score).
+## Feel and readability
 
-## Modern improvements over the originals
+* The wave **is** the effect. Particles are few and physical (dust, stone chips, slime).
+* Colour has a job: amber and teal waves are the players', **red always means the king or danger**.
+* Before a dive, the ground lights up as far as the wave would still toss a grub.
+* When the king aims at you, a ring closes and a tick rises. The same rule applies to both sides:
+  touch the ground in time and the tongue misses.
+* In solo play your own waves never knock you down; they boost your jump. In co-op your partner's do.
+* Thunks are tuned. Where you land picks the note, always in key with the drum-circle score.
+* The tutorial is three lines, each gone once you've done it. The king is patient until then.
 
-* **Feel**: coyote time, jump buffering, variable jump height, ledge-corner
-  correction on head bonks, air control, squash & stretch, hit-stop, screen shake,
-  particles, floating score text.
-* **Readability**: wake-up telegraph (shaking + flashing), speed tiers shown by
-  color (green → yellow → orange → red), per-enemy intro cards with a one-line tip
-  the first time each threat appears.
-* **Combo chains**: kicked enemies become projectiles that knock out others;
-  score doubles per chained kick (×2, ×4, ×8).
-* **Economy**: Glimmers (coins) drop from kicks; shop after waves 3, 8 and 11
-  (extra life, Quake charge, shield, permanent upgrades).
-* **Power-up gems**: Shield, Swift, Mega-Bonk (whole-ledge bonks), Quake charge.
-* **Co-op**: shared lives & purse; bonking under your partner bounces them, never
-  hurts them.
-* **Painted art, procedural everything else**: painted WebP sprites (procedural
-  fallbacks in `art.js`), procedural UI panels and effects, two bundled OFL fonts,
-  synthesized SFX and a generative chiptune score.
-* **Readability rules**: outlined and rim-lit actors, a background pushed back. Red
-  means danger only (dive lines, stalactite marks, boss landing). Tiers use amber,
-  orange and violet; a waking critter gets a white countdown ring and "!".
-* **Quality gate**: `tools/qa/` drives deterministic screenshots and telemetry through
-  the `?qa=1` bridge; see `tools/qa/GAUNTLET.md` for the blind-critic results.
+## Balance
 
-## Hooks for turning this into your own game
-
-* `src/config.js` — every tunable: physics, enemies, waves, difficulty, shop.
-* `src/art.js` — all drawing lives here; swap shapes for sprite sheets later.
-* `src/audio.js` — synth SFX + music; swap for sampled audio later.
-* Enemy behaviours are `switch`ed by type in `src/entities.js`.
+`tools/qa/balance.js` runs the real rules headlessly with a bot of adjustable skill. Targets: runs of
+6 to 8 minutes, 25 to 60 seconds per course, one or two rampages per run, and a clumsy player
+finishing more often than not.

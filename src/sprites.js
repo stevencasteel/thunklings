@@ -130,7 +130,7 @@
 
   // ------------------------------------------------------------------ thunklings
   const HERO_H = 25;
-  const heroH = (pre, f) => HERO_H * (f === 'dead' ? 0.8 : IMG[`${pre}_${f}`].height / IMG[`${pre}_idle1`].height);
+  const heroH = (pre, f) => HERO_H * (f === 'dead' ? 0.86 : IMG[`${pre}_${f}`].height / IMG[`${pre}_idle1`].height);
   A.TEAM = ['#ffb13d', '#3fe0cf'];
   A.TEAM_RGB = ['255,177,61', '63,224,207'];
   A.player = function (c, p, t) {
@@ -140,7 +140,7 @@
     const sad = p.state === 'caught' || p.state === 'grabbed';
     if (p.state === 'slam') { f = 'jump'; rot = Math.PI * clamp(p.t / 0.1, 0, 1); }
     else if (p.state === 'stuck') { f = 'jump'; rot = Math.PI; lift = 7; }
-    else if (p.state === 'tumble') { f = 'fall'; rot = p.rot; }
+    else if (p.state === 'tumble') { f = p.invuln > 0 ? 'dead' : 'fall'; rot = p.rot; } // fresh out of the king: X-eyed
     else if (sad) f = 'fall';
     else if (!p.grounded) { f = p.vy < 40 ? 'jump' : 'fall'; rot = clamp(p.vx / 124, -1, 1) * 0.12; }
     else if (p.brace) { sx *= 1.18; sy *= 0.76; f = 'idle2'; }
@@ -286,7 +286,7 @@
   A.warm = function () {
     if (warmed === sc() || !A.ready()) return;
     warmed = sc();
-    for (const pre of ['p1', 'p2']) for (const f of HERO) baked(`${pre}_${f}`, heroH(pre, f));
+    for (const pre of ['p1', 'p2']) for (const f of [...HERO, 'dead']) baked(`${pre}_${f}`, heroH(pre, f));
     for (const type of Object.keys(SIZE)) { const key = type === 'mini' ? 'blob' : type; for (const f of ANIM[key]) baked(`${key}_${f}`, SIZE[type] * (IMG[`${key}_${f}`].height / IMG[`${key}_${REF[key] || 'walk1'}`].height)); }
   };
 })();

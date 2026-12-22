@@ -1,47 +1,47 @@
 # Thunklings
 
-![Thunklings key art](promo/key-art.jpg)
+![Thunklings](promo/screens/mouthful.jpg)
+
+**The ground is a drum. Your king is a toad. Anything airborne is dinner, including you.**
+
+You are a Thunkling: small, loyal, rock on your head. Your king, Gorgemaw, is always hungry, and his
+tongue takes anything that leaves the ground. So jump, flip, and dive skull-first into the springy
+stone. The *thunk* rolls out as a real wave and tosses critters into the air for him to eat. Just
+don't hang around up there yourself.
 
 **Play it:** [itch.io](https://stevencasteel.itch.io/thunklings) · [GitHub Pages](https://stevencasteel.github.io/thunklings/)
 
-A single-screen, bonk-from-below arena platformer: the *Mario Bros.* (1983) /
-*Bonkheads* (1997) formula distilled into one realm, 12 waves and a boss, with
-modern game feel. Painted art comes from `assets/` (generated with Nano Banana, see
-`assets/PROMPTS.md`). Sound and music are synthesized in code. UI fonts are Lilita One
-(Juan Montoreano) and Nunito (The Nunito Project Authors), SIL Open Font License 1.1, in
-`assets/fonts/`. If any image is
-missing, the game falls back to its built-in procedural art for that piece.
+1 or 2 players, about 7 minutes a run, then endless seconds.
+
+## Controls
+
+| | Player 1 | Player 2 | Gamepad | Touch |
+|---|---|---|---|---|
+| Move | A / D | ← / → | stick / d-pad | drag the left half |
+| Jump | W / Space / J | ↑ / Enter | A | tap the right half |
+| **Dive** | jump again in the air, or S | jump again in the air, or ↓ | A again / down | tap again |
+
+Hold jump as you land a dive to spring off your own recoil. Hold down on the ground to brace against
+someone else's wave. In solo play either layout works. `Esc` pauses, `M` mutes.
+
+## How it plays
+
+* **Higher dive, bigger wave.** The ground lights up to show how far it will toss a grub. Use the
+  hanging perches, your own rebound, or the king's back (he's a trampoline).
+* **Waves are physical.** They fade, bounce off the logs, stop at ice, and *clap* when two meet.
+* **One lash, many catches.** His tongue leaps from bite to bite, so herd a crowd, then thunk once.
+  Bigger mouthfuls are worth much more.
+* **Nothing hurts you.** Hazards only knock you into the air. The air is what's dangerous.
+* **Let his belly run dry and he goes HANGRY:** he hunts you, and every landing is a tidal wave.
+* Nine courses, one new ingredient each. Fill him up and he burps you a gift.
 
 ## Run it
 
-No build step. Open `index.html` in a browser, or serve the folder:
+No build step. Open `index.html`, or serve the folder:
 
 ```bash
 python3 -m http.server 8000
 ```
-
-then visit http://localhost:8000.
-
-## Controls
-
-| | Player 1 | Player 2 |
-|---|---|---|
-| Move | A / D | ← / → |
-| Jump | W / Space / J | ↑ / Enter |
-
-In solo play either layout works. Gamepads are supported (pad 1 = P1, pad 2 = P2).
-`Esc`/`P` pauses, `M` mutes.
-
-## How to play
-
-* Critters crawl out of the top burrows and work down the ledges.
-* Jump into the ledge **under** a critter to bonk it, then touch it to **kick** it off.
-* If you wait too long, flipped critters wake up angrier and faster. Critters that
-  reach the floor burrows come back out at the top, faster.
-* A kicked critter knocks out anything it hits. Chained kicks score ×2, ×4, ×8.
-* The **Quake Stone** in the center flips every grounded critter (3 charges).
-* Gorgemaw, the Hollow King, telegraphs every leap; from phase II, watch the ceiling.
-* Collect glimmers and spend them in the shop after waves 3, 8 and 11.
 
 ## Publishing
 
@@ -49,53 +49,45 @@ In solo play either layout works. Gamepads are supported (pad 1 = P1, pad 2 = P2
 * **itch.io**: build the upload zip and replace the HTML5 file on the itch edit page:
 
 ```bash
-zip -qr promo/thunklings-html5.zip index.html favicon.png src assets -x '*.DS_Store' -x 'assets/PROMPTS.md'
+zip -qr promo/thunklings-html5.zip index.html favicon.png src assets -x '*.DS_Store' -x 'assets/PROMPTS.md' -x 'assets/shelf/*'
 ```
-
-`promo/` holds the itch theme images (`itch-banner.png`, `itch-bg.jpg`, `itch-embed-bg.jpg`;
-itch shows them at native size), the itch cover (`itch-cover.jpg`, 630×500 @2x), the social preview
-(`og-image.jpg`), the key art and 1920×1080 screenshots.
 
 ## Layout
 
 ```
-index.html        canvas + script tags (plain scripts, works from file://)
-src/qa.js         ?qa=1 test bridge (inert otherwise): seeded RNG, scenarios, telemetry
-src/config.js     all tunables: physics, enemies, waves, difficulty (+ guarded storage)
-src/events.js     tiny event bus: logic emits ('kick', 'bossFlip', ...), presentation listens
-src/audio.js      WebAudio synth SFX + generative music
-src/input.js      keyboard + gamepad
-src/level.js      arena geometry, bump waves, ice, wrap-aware physics
-src/entities.js   Player, Enemy (all types), Boss, Pickup, Wisp
-src/art.js        procedural drawing (fallback art)
-src/sprites.js    loads assets/, draws painted sprites, tier/flash tints
-src/fx.js         particles, dust, puffs, ambient motes, flash, vignette, camera shake
-src/ui.js         HUD, banners, floating score text, cards, shop, title, help, end screens
-src/render.js     world-layer draw order
-src/game.js       state machine, wave flow, combat rules, shop logic
-src/main.js       fixed-timestep loop, pixel-perfect scaling, auto-pause
-assets/           processed game art as WebP (+ PROMPTS.md provenance)
-tools/            chroma-key / sheet-split / seamless-strip / webp scripts (Pillow + numpy + scipy)
-tools/qa/         verification gate + deterministic screenshot/telemetry harness
-DESIGN.md         research notes, design decisions, wave table
+index.html       canvas + script tags (plain scripts, works from file://)
+src/config.js    every tunable: waves, critters, king, courses, gifts
+src/events.js    tiny event bus: rules emit, presentation listens
+src/drum.js      the elastic ground: travelling pulses, echoes, claps, ice
+src/actors.js    Thunklings, critters, falling rocks
+src/king.js      Gorgemaw: tongue, appetite, rampage
+src/game.js      courses, belly, gifts, scoring, state machine
+src/bot.js       small AI: plays the title screen and the balance tests
+src/sprites.js   loads and bakes the painted art, draws every actor
+src/scene.js     cave, bending stone, perches, warnings, draw order
+src/fx.js        particles, light, camera
+src/ui.js        HUD, floating words, title and end screens
+src/audio.js     drum-circle score and effects, all synthesised
+src/input.js     keyboard, gamepad, touch, mouse
+src/main.js      fixed-timestep loop and scaling
+src/qa.js        ?qa=1 test bridge (inert otherwise)
+tools/           art-processing scripts
+tools/qa/        test gate: syntax, lint, screenshots, bot playthroughs
+DESIGN.md        why it is the way it is
 ```
 
-Game logic runs in a 480×270 logical space. The world and UI are drawn straight at
-display resolution, scaled up by whole-number steps, so painted sprites stay sharp.
-
-## QA harness
-
-`index.html?qa=1` turns on a deterministic test bridge (`window.QA`): seeded RNG, no realtime
-loop, `QA.step(seconds)` fixed-timestep stepping, named scenarios that jump to exact frames
-(title, threat card, co-op chain kick, Quake impact, shop, boss leap / belly hit / death, victory,
-game over), telemetry snapshots, a perf probe and a randomized all-wave soak.
+## Tests
 
 ```bash
 cd tools/qa && npm install && cd ../..
-node tools/qa/check.js            # syntax + ESLint + headless capture/soak, must be 0 errors
-node tools/qa/capture.js qa-out   # just the screenshots (qa-out/NN_*.png) + qa-out/telemetry.json
+node tools/qa/check.js             # syntax + lint + 14 screenshots + bots playing whole runs
+node tools/qa/balance.js 1 0.4 20  # headless balance: players, bot skill, runs
 ```
 
-Needs Playwright with Chromium (`npm i -g playwright && npx playwright install chromium`
-locally). `tools/qa/RUBRIC.md` is the 100-point rubric the blind critic scores against, and
-`tools/qa/GAUNTLET.md` records the rounds (baseline 42 → final 85/100 PASS).
+`check.js` needs Playwright with Chromium (`npm i -g playwright && npx playwright install chromium`).
+
+## Credits
+
+Painted art made with Nano Banana, see `assets/PROMPTS.md`. Fonts: Lilita One (Juan Montoreano) and
+Nunito (The Nunito Project Authors), SIL Open Font License 1.1, in `assets/fonts/`. Everything you
+hear is synthesised in `src/audio.js`.

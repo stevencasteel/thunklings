@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // One verification gate: syntax check every script, lint, then a headless smoke capture
-// (all scenarios + soak) that must finish with zero console/page errors and zero failed requests.
+// (all scenarios + bots playing whole runs) that must finish with zero console/page errors and zero failed requests.
 //   node tools/qa/check.js [outDir]
 'use strict';
 const { execFileSync } = require('child_process');
@@ -27,6 +27,6 @@ step('syntax', () => {
   console.log(`${scripts.length} scripts ok`);
 });
 // with -c, ESLint's base path is the cwd (repo root), so src/ is in scope
-step('lint', () => run(path.join(__dirname, 'node_modules', '.bin', 'eslint'), ['--max-warnings', '0', '-c', 'tools/qa/eslint.config.js', 'src', 'tools/qa/capture.js', 'tools/qa/check.js']));
+step('lint', () => run(path.join(__dirname, 'node_modules', '.bin', 'eslint'), ['--max-warnings', '0', '-c', 'tools/qa/eslint.config.js', 'src', 'tools/qa/capture.js', 'tools/qa/check.js', 'tools/qa/balance.js']));
 step('capture + soak', () => run(process.execPath, [path.join(__dirname, 'capture.js'), out]));
 console.log('\nGATE PASSED');
