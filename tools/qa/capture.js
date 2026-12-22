@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Deterministic visual + telemetry capture for Thunklings.
 //
-//   node tools/qa/capture.js [outDir] [--only=03_combat_chain,04_quake_impact] [--no-soak]
+//   node tools/qa/capture.js [outDir] [--only=04_mouthful,07_hangry] [--no-soak]
 //
 // Serves the repo on a random local port, opens index.html?qa=1 in headless Chromium at
-// 1920x1080 (4x integer scale), runs every QA scenario (src/qa.js), saves NN_name.png per
+// 1920x1080 (4x), runs every QA scenario (src/qa.js), saves NN_name.png per
 // scenario plus telemetry.json, and exits non-zero on any console/page error or failed request.
 // Playwright must be resolvable (it is preinstalled in the cloud sandbox; locally: npm i -g playwright).
 'use strict';
@@ -18,6 +18,7 @@ const args = process.argv.slice(2);
 const outDir = path.resolve(args.find((a) => !a.startsWith('--')) || path.join(ROOT, 'qa-out'));
 const only = (args.find((a) => a.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean);
 const doSoak = !args.includes('--no-soak');
+const soakOnly = args.includes('--soak-only');
 const seed = +((args.find((a) => a.startsWith('--seed=')) || '').slice(7)) || 1337;
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' };
@@ -66,7 +67,7 @@ function serve() {
   const loadMs = Date.now() - t0;
 
   const all = await page.evaluate(() => window.QA.scenarios());
-  const list = only.length ? all.filter((s) => only.includes(s.name)) : all;
+  const list = soakOnly ? [] : only.length ? all.filter((s) => only.includes(s.name)) : all;
   const shots = [];
   for (const sc of list) {
     let snap;
@@ -84,16 +85,16 @@ function serve() {
 
   // perf: realtime-equivalent frame cost in the busiest combat scenario
   let perf = null;
-  phase = 'perf'; // the perf probe reads pixels back every frame; Chromium warns about that
+  if (!soakOnly) phase = 'perf'; // the perf probe reads pixels back every frame; Chromium warns about that
   try {
-    perf = await page.evaluate(() => { window.QA.run('03_combat_chain'); return window.QA.perf(240); });
+    perf = await page.evaluate(() => { window.QA.run('11_coop_rush'); return window.QA.perf(240); });
   } catch (e) { pageErrors.push(`[perf] ${e.message || e}`); }
   await page.waitForTimeout(50);
   phase = 'game';
 
   let soak = null;
   if (doSoak) {
-    try { soak = await page.evaluate(() => window.QA.soak(40)); } catch (e) { pageErrors.push(`[soak] ${e.message || e}`); }
+    try { soak = await page.evaluate(() => window.QA.soak(4)); } catch (e) { pageErrors.push(`[soak] ${e.message || e}`); }
   }
   const inPage = await page.evaluate(() => window.QA.log);
   const canvas = await page.evaluate(() => ({ width: window.G.Main.canvas.width, height: window.G.Main.canvas.height, scale: window.G.Main.scale }));
@@ -120,7 +121,7 @@ function serve() {
   console.log(`capture: ${shots.length} shots -> ${outDir}`);
   console.log(`errors: console=${consoleErrors.length} page=${pageErrors.length} requests=${failedRequests.length + badResponses.length}  warnings=${consoleWarnings.length}`);
   if (perf) console.log(`perf: frame avg ${perf.frameMs.avg} ms  p95 ${perf.frameMs.p95} ms (update ${perf.updateMs.avg} / render ${perf.renderMs.avg})`);
-  if (soak) console.log(`soak: ${soak.totalSimSeconds}s sim, errors ${soak.errorsDuringSoak}, kicks ${soak.events.kicks}, bonks ${soak.events.bonks}`);
+  if (soak) console.log(`soak: errors ${soak.errorsDuringSoak}\n` + soak.runs.map((r) => `  ${r.players}P skill ${r.skill}: ${r.end} at course ${r.course}, ${r.seconds}s, score ${r.score}, best x${r.bestMouthful}, swallowed ${r.swallowed}, rampages ${r.rampages}`).join('\n'));
   for (const e of [...consoleErrors, ...pageErrors, ...failedRequests, ...badResponses].slice(0, 10)) console.log('  ! ' + e.split('\n')[0]);
   process.exit(errorCount ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });

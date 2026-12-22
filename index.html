@@ -4,17 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Thunklings</title>
-  <meta name="description" content="Bonk critters from below, kick them off the ledge, topple the Hollow King. A 1-2 player co-op arena platformer." />
+  <meta name="description" content="The ground is a drum. Your king is a hungry toad. Thunk critters into the air for him to eat, and stay off the menu yourself. 1-2 players." />
   <meta property="og:title" content="Thunklings" />
-  <meta property="og:description" content="Bonk critters from below, kick them off the ledge, topple the Hollow King. 1-2 player co-op arena platformer." />
+  <meta property="og:description" content="The ground is a drum. Your king is a hungry toad. Thunk critters into the air for him to eat, and stay off the menu yourself." />
   <meta property="og:image" content="https://stevencasteel.github.io/thunklings/promo/og-image.jpg" />
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/png" href="favicon.png" />
   <style>
-    html, body { margin: 0; height: 100%; background: #07040e; overflow: hidden; }
+    html, body { margin: 0; height: 100%; background: #07040e; overflow: hidden; touch-action: none; }
     body { display: flex; align-items: center; justify-content: center; }
-    canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
+    canvas { display: block; }
   </style>
 </head>
 <body>
@@ -24,14 +24,15 @@
   <script src="src/events.js"></script>
   <script src="src/audio.js"></script>
   <script src="src/input.js"></script>
-  <script src="src/level.js"></script>
-  <script src="src/entities.js"></script>
-  <script src="src/art.js"></script>
+  <script src="src/drum.js"></script>
+  <script src="src/actors.js"></script>
+  <script src="src/king.js"></script>
+  <script src="src/game.js"></script>
+  <script src="src/bot.js"></script>
   <script src="src/sprites.js"></script>
   <script src="src/fx.js"></script>
+  <script src="src/scene.js"></script>
   <script src="src/ui.js"></script>
-  <script src="src/render.js"></script>
-  <script src="src/game.js"></script>
   <script src="src/main.js"></script>
 </body>
 </html>

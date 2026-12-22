@@ -4,6 +4,17 @@
   const G = (window.G = window.G || {});
   const subs = Object.create(null);
 
+  // a private random stream for presentation, so effects never disturb the simulation's
+  G.rng = (seed) => {
+    let s = seed >>> 0 || 1;
+    return () => {
+      s = (s + 0x6d2b79f5) | 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+
   G.on = function (name, fn) {
     (subs[name] || (subs[name] = [])).push(fn);
     return () => G.off(name, fn);

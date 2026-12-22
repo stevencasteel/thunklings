@@ -1,100 +1,86 @@
-// All tunables live here.
+// Every tunable lives here. Distances are logical px (432x243), times are seconds.
 (function () {
   const G = (window.G = window.G || {});
 
-  // localStorage throws in some sandboxed / third-party iframes (e.g. itch embeds with
-  // storage blocked), so every read and write goes through this guard.
+  // localStorage throws in some sandboxed / third-party iframes (itch embeds), so guard it.
   G.store = {
     get(k, d = null) { try { const v = window.localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
     set(k, v) { try { window.localStorage.setItem(k, String(v)); } catch (e) { /* storage unavailable */ } },
   };
 
-  G.W = 480;
-  G.H = 270;
-  G.FLOOR_Y = 246;
-  G.TOP_TIER_Y = 96;
-  G.GRAV = 1050;
-  G.MAXFALL = 430;
+  G.W = 432;
+  G.H = 243;
+
+  // The drum: one springy stone skin stretched between two hollow logs.
+  G.SKIN = { x0: 32, x1: 400, y: 203 };
+  G.WAVE = {
+    speed: 190,            // px/s along the skin
+    echo: 0.45,            // strength kept when a wave bounces off a log
+    kingDamp: 0.6,         // strength kept when a wave passes under the king
+    min: 1.4,              // waves weaker than this vanish
+    toss: 4,               // amplitude needed to toss a critter of weight 1
+    bop: 5.5,              // amplitude that knocks a standing thunkling into the air
+  };
+  // Two mossy perches hanging over the drum: safe to stand on, great to dive from.
+  G.PERCHES = [{ x: 101, y: 147, w: 54 }, { x: 331, y: 147, w: 54 }];
 
   G.PLAYER = {
-    w: 12, h: 18,
-    run: 118,
-    accel: 1150, airAccel: 780, decel: 1500,
-    iceAccel: 260, iceDecel: 110,
-    jumpV: -352, jumpCut: 0.45,
-    coyote: 0.09, buffer: 0.13,
-    respawnInvuln: 2.5,
+    w: 13, h: 21,
+    run: 124, accel: 1200, airAccel: 860, decel: 1600,
+    grav: 1050, maxFall: 420, jumpV: -350, jumpCut: 0.45, coyote: 0.09, buffer: 0.12,
+    slamV: 660, hang: 0.09, stuck: 0.14,
+    fullDrop: 104,         // diving this far (or more) is a full-power thunk
+    ampMin: 5.5, ampMax: 18,
   };
 
-  G.BUMP_RADIUS = 13;
-
-  G.DIFF = {
-    easy:   { label: 'EASY',   speed: 0.85, daze: 1.35, lives: 6, bossHp: 3, crack: 2 },
-    normal: { label: 'NORMAL', speed: 1.0,  daze: 1.0,  lives: 4, bossHp: 3, crack: 3 },
-    hard:   { label: 'HARD',   speed: 1.18, daze: 0.8,  lives: 3, bossHp: 4, crack: 3 },
+  // weight: how hard they are to toss. food: how much belly one is worth.
+  G.CRITTERS = {
+    grub:  { name: 'MUDGRUB',     w: 17, h: 12, speed: 21, weight: 1,   food: 1 },
+    blob:  { name: 'SPLITBLOB',   w: 19, h: 15, speed: 17, weight: 1.1, food: 1.4 },
+    mini:  { name: 'BLOBLET',     w: 11, h: 8,  speed: 30, weight: 0.8, food: 0.8 },
+    mole:  { name: 'TUNNELER',    w: 18, h: 14, speed: 15, weight: 2.4, food: 3 },
+    quill: { name: 'QUILLBACK',   w: 18, h: 14, speed: 24, weight: 1.1, food: 1.8 },
+    rime:  { name: 'RIMECRAWLER', w: 16, h: 12, speed: 26, weight: 1,   food: 1.2 },
+    sting: { name: 'STINGWING',   w: 15, h: 12, speed: 40, weight: 1,   food: 1.8 },
+    wisp:  { name: 'CINDERWISP',  w: 11, h: 12, speed: 38, weight: 1,   food: -0.7 },
+    bat:   { name: 'DANGLER',     w: 15, h: 12, speed: 60, weight: 1,   food: 2 },
   };
 
-  // speed in px/s, score is base kick value
-  G.ENEMIES = {
-    grub:  { name: 'MUDGRUB',     w: 16, h: 11, speed: 32,  score: 500,  tip: 'Bonk the ledge beneath it, then touch it to kick it away.' },
-    quill: { name: 'QUILLBACK',   w: 16, h: 13, speed: 30,  score: 800,  tip: 'The first bonk only makes it angry. Bonk it twice!' },
-    sting: { name: 'STINGWING',   w: 14, h: 12, speed: 50,  score: 800,  tip: 'Hops through the air. Bonk it the moment it lands.' },
-    mole:  { name: 'TUNNELER',    w: 16, h: 12, speed: 34,  score: 1000, tip: 'Burrows into stone. Only bonkable while surfaced.' },
-    rime:  { name: 'RIMECRAWLER', w: 14, h: 10, speed: 40,  score: 500,  tip: 'Freezes the ground it walks on. One bonk shatters it.' },
-    bat:   { name: 'DANGLER',     w: 14, h: 12, speed: 115, score: 1000, tip: 'Hangs under ledges and dives at you. Bonk its perch to drop it.' },
-    blob:  { name: 'SPLITBLOB',   w: 18, h: 14, speed: 26,  score: 800,  tip: 'Kick it fast. If it wakes up, it splits in two!' },
-    mini:  { name: 'BLOBLET',     w: 10, h: 8,  speed: 46,  score: 300,  tip: '' },
+  G.KING = {
+    baseH: 48, growH: 5.4,          // drawn height, + per course
+    baseR: 100, growR: 4.4,          // tongue reach, + per course
+    chainHop: 118,                  // how far the tongue can jump from one catch to the next
+    react: 0.2,                     // a critter must be airborne this long before he notices
+    lock: 0.64, lockHangry: 0.44, lockGrow: 0.012,   // a thunkling airborne in reach this long gets hunted (less, each course)
+    tongueOut: 860, tongueIn: 820, reelPrey: 330,
+    hungry: 0.34,                   // below this he gets restless; a rampage ends above it
+    windup: 0.62, windupHangry: 0.5,
   };
-  G.WISP = { name: 'CINDERWISP', score: 200, tip: 'Shows up when you dawdle. Bonk from below to snuff it.' };
 
-  G.WAVES = [
-    { title: 'THE HOLLOW WAKES',   spawn: ['grub', 'grub', 'grub', 'grub'] },
-    { title: 'PRICKLY NEIGHBORS',  spawn: ['grub', 'quill', 'grub', 'quill', 'grub'] },
-    { title: 'BONUS: GLIMMER HUNT', bonus: true },
-    { title: 'WINGS IN THE DARK',  spawn: ['sting', 'grub', 'sting', 'quill', 'sting'] },
-    { title: 'DIGGERS BELOW',      spawn: ['mole', 'grub', 'mole', 'quill', 'mole'] },
-    { title: 'THE COLD CREEP',     spawn: ['rime', 'grub', 'quill', 'sting', 'grub', 'rime'] },
-    { title: 'DANGLERS',           spawn: ['bat', 'grub', 'sting', 'bat', 'quill', 'mole'] },
-    { title: 'BONUS: GLIMMER RUSH', bonus: true },
-    { title: 'SPLIT DECISIONS',    spawn: ['blob', 'grub', 'blob', 'mole', 'blob'] },
-    { title: 'THE HOLLOW HUNGERS', spawn: ['quill', 'sting', 'rime', 'mole', 'bat', 'blob', 'grub'] },
-    { title: 'LAST LIGHT',         spawn: ['quill', 'quill', 'sting', 'blob', 'mole', 'rime', 'bat', 'sting', 'grub'] },
-    { title: 'GORGEMAW, THE HOLLOW KING', boss: true },
+  // One new ingredient per course. goal: food needed for a full belly. drain: belly lost per second.
+  G.COURSES = [
+    { name: 'MUDGRUBS', sub: 'Get behind them and thunk', add: 'grub', pool: { grub: 1 }, goal: 8, drain: 0.013, pop: 4, every: 2.0 },
+    { name: 'SPLITBLOB SOUP', sub: 'Hit them hard and they split', add: 'blob', pool: { blob: 3, grub: 2 }, goal: 15, drain: 0.026, pop: 5, every: 1.9 },
+    { name: 'TUNNELER ROAST', sub: 'Too heavy for a small thunk. Dive from a perch', add: 'mole', pool: { mole: 3, grub: 3, blob: 1 }, goal: 21, drain: 0.03, pop: 5, every: 1.9 },
+    { name: 'PRICKLY PICKLES', sub: 'One thunk flips them. The next one serves them', add: 'quill', pool: { quill: 4, grub: 2, blob: 1 }, goal: 24, drain: 0.034, pop: 6, every: 1.7 },
+    { name: 'COLD CUTS', sub: 'Ice stops waves. Eating it freezes the king', add: 'rime', pool: { rime: 3, grub: 3, mole: 1, blob: 1 }, goal: 27, drain: 0.036, pop: 6, every: 1.6 },
+    { name: 'HONEY-GLAZED STINGWING', sub: 'Lure them past the king', add: 'sting', pool: { sting: 3, grub: 3, blob: 2, mole: 1 }, goal: 36, drain: 0.042, pop: 6, every: 1.5, cap: { sting: 2 } },
+    { name: 'FLAMBE', sub: 'Too spicy! Snuff the flames before he eats one', add: 'wisp', pool: { wisp: 3, grub: 3, blob: 3, quill: 1 }, goal: 27, drain: 0.032, pop: 7, every: 1.4, cap: { wisp: 1 } },
+    { name: 'MIDNIGHT DANGLERS', sub: 'Grabbed? Thunk to break free', add: 'bat', pool: { bat: 2, grub: 3, blob: 2, mole: 2, rime: 1 }, goal: 44, drain: 0.044, pop: 7, every: 1.4, cap: { bat: 2 } },
+    { name: 'THE BOTTOMLESS FEAST', sub: 'He is not asking nicely', pool: { grub: 4, blob: 3, mole: 2, quill: 2, rime: 1, sting: 1, wisp: 1, bat: 1 }, goal: 58, drain: 0.034, pop: 9, every: 1.1, start: 0, cap: { sting: 1, wisp: 1, bat: 1 }, finale: true },
   ];
-  G.SHOP_AFTER = [2, 7, 10];
 
-  G.BOSS = {
-    w: 60, h: 40, speed: 34, name: 'GORGEMAW', tip: 'Bonk its ledge 3x, kick minions into it, or Quake it. Then touch its belly!',
-    // every leap is preceded by a stationary wind-up (state 'windup'), a little shorter each phase
-    windup: 0.45, windupStep: 0.04, windupMin: 0.3,
-    // per phase (index = phase - 1): act-timer multiplier, chance a floor leap is aimed at a
-    // player, chance it charges after landing on the floor
-    pace: [1, 0.75, 0.55, 0.45],
-    aim: [0, 0.45, 0.75, 0.85],
-    charge: [0, 0.45, 0.7, 0.8],
+  // The king burps up three of these between courses. Touch one to keep it.
+  G.GIFTS = {
+    skull:  { name: 'THICK SKULL', desc: 'Stronger thunks', icon: 'gem_mega', max: 2 },
+    feet:   { name: 'QUICK FEET', desc: 'Run faster', icon: 'gem_swift', max: 2 },
+    spring: { name: 'SPRINGY KNEES', desc: 'Jump and bounce higher', icon: 'spring', max: 2 },
+    after:  { name: 'AFTERSHOCK', desc: 'Every thunk sends a second wave', icon: 'gem_quake', max: 1 },
+    echo:   { name: 'LOUD LOGS', desc: 'Waves bounce back at full strength', icon: 'log', max: 1 },
+    bubble: { name: 'BITTER BUBBLE', desc: 'The first swallow each course is free', icon: 'gem_shield', max: 1 },
+    float:  { name: 'LIGHT LUNCH', desc: 'Tossed critters hang in the air longer', icon: 'bubble', max: 1 },
+    heart:  { name: 'EXTRA HEART', desc: 'One more chance', icon: 'heart', max: 9 },
   };
 
-  // boss-arena stalactites (phase II+): crack loose at the ceiling, hang as a warning, then fall
-  // and shatter on the first ledge top (or the floor). index = phase - 1 for the per-phase arrays.
-  G.DROPS = {
-    w: 10, h: 18, hangY: 24,                   // hang just below the HUD plates so corner drops stay visible
-    warn: 0.9, warnLoop: 0.1, warnMin: 0.6, warnEasy: 1.2,
-    grav: 1000, maxFall: 520,
-    perLeap: [0, 2, 3, 3], onPhase: [3, 4],   // per leap wind-up / on a phase change
-    every: [6, 8], everyPhase: 3,              // periodic drops (seconds) from this phase on
-    gap: 40, cap: 6, edge: 14,                 // min spacing, max alive, screen-edge margin
-  };
-
-  // wave pacing: first critter of a wave arrives while the wave banner is still up
-  G.SPAWN = { first: 1.3, gap: 1.8 };
-
-  // hit-stop (freeze-frame) and shake, scaled by how much the impact matters
-  G.FEEL = {
-    kickStop: 0.05, kickStopStep: 0.02, kickStopMax: 0.13,
-    kickShake: 0.08, kickShakeStep: 0.04, kickShakeMax: 0.3,
-    quakeStop: 0.1, quakeShake: 0.55, quakeFlash: 0.18,
-    koStop: 0.35, koShake: 0.7, koFlash: 0.18,
-  };
-
-  G.GEMS = ['shield', 'swift', 'mega', 'quake'];
+  G.HEARTS = { solo: 4, duo: 5, max: 7 };
 })();

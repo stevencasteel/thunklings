@@ -1,6 +1,6 @@
-// Boot + fixed-timestep loop. World and UI are drawn straight at display resolution
-// (whole-number scale) so painted sprites stay sharp. In QA mode (?qa=1) the realtime loop
-// is not started: tools/qa drives G.Main.render() and G.Game.update() explicitly.
+// Boot + fixed-timestep loop. World and UI are drawn straight at display resolution so painted
+// sprites stay sharp. In QA mode (?qa=1) the realtime loop is not started: tools/qa drives
+// G.Main.tick() and G.Main.render() explicitly.
 (function () {
   const G = window.G;
   const W = G.W, H = G.H;
@@ -8,35 +8,39 @@
   const dctx = disp.getContext('2d');
   let scale = 1;
 
+  // fill the window (letterboxed to 16:9); the art is painted, so any scale is a good scale
   function resize() {
     const dpr = window.devicePixelRatio || 1;
-    const fit = Math.min((innerWidth * dpr) / W, (innerHeight * dpr) / H);
-    scale = Math.max(1, Math.floor(fit));
-    disp.width = W * scale; disp.height = H * scale;
-    // windows smaller than 480x270 device px: keep the 1x canvas but shrink it to fit
-    const css = fit < 1 ? fit / dpr : scale / dpr;
-    disp.style.width = W * css + 'px';
-    disp.style.height = H * css + 'px';
+    const css = Math.min(innerWidth / W, innerHeight / H);
+    scale = Math.max(1, Math.min(6, css * dpr));
+    disp.width = Math.round(W * scale); disp.height = Math.round(H * scale);
+    disp.style.width = W * css + 'px'; disp.style.height = H * css + 'px';
   }
   addEventListener('resize', resize);
   resize();
 
+  G.FX.reset();
   G.Game.init();
 
   const STEP = 1 / 120;
+  // one fixed step of everything; effects keep moving through hit-stop so impacts stay alive
+  function tick() {
+    G.Game.update(STEP);
+    if (!G.Game.paused) { G.FX.update(STEP); G.UI.update(STEP); }
+  }
   function render() {
-    const [sx, sy] = G.FX.shakeOffset(G.Game);
+    const m = G.FX.camera(), z = scale * m.z;
     dctx.setTransform(1, 0, 0, 1, 0, 0);
     dctx.globalAlpha = 1; dctx.globalCompositeOperation = 'source-over';
-    dctx.fillStyle = '#000'; dctx.fillRect(0, 0, disp.width, disp.height);
-    dctx.setTransform(scale, 0, 0, scale, sx * scale, sy * scale);
-    dctx.imageSmoothingEnabled = true; dctx.imageSmoothingQuality = 'high';
-    G.Game.drawWorld(dctx);
+    dctx.fillStyle = '#0c0518'; dctx.fillRect(0, 0, disp.width, disp.height);
+    dctx.imageSmoothingEnabled = true; dctx.imageSmoothingQuality = 'low'; // art is pre-baked at display size
+    dctx.setTransform(z, 0, 0, z, Math.round((m.x - m.zx * (m.z - 1)) * scale), Math.round((m.y - m.zy * (m.z - 1)) * scale));
+    G.Scene.draw(dctx, G.Game);
     dctx.setTransform(scale, 0, 0, scale, 0, 0);
     dctx.globalAlpha = 1; dctx.globalCompositeOperation = 'source-over';
-    G.Game.drawUI(dctx);
+    G.UI.draw(dctx);
   }
-  G.Main = { STEP, render, canvas: disp, get scale() { return scale; }, resize };
+  G.Main = { STEP, tick, render, canvas: disp, get scale() { return scale; }, resize };
 
   if (window.QA_MODE) { render(); return; }
 
@@ -60,7 +64,7 @@
     acc += Math.min(0.1, (now - last) / 1000);
     last = now;
     try {
-      while (acc >= STEP) { G.Game.update(STEP); acc -= STEP; }
+      while (acc >= STEP) { tick(); acc -= STEP; }
       render();
     } catch (err) {
       acc = 0;
