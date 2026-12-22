@@ -21,7 +21,8 @@
   });
   window.addEventListener('keyup', (e) => down.delete(e.code));
   window.addEventListener('blur', () => down.clear());
-  window.addEventListener('pointerdown', () => G.Audio && G.Audio.init());
+  let click = null; // mouse: horizontal position 0..1 of a click this frame
+  window.addEventListener('pointerdown', (e) => { G.Audio && G.Audio.init(); if (e.pointerType === 'mouse') click = e.clientX / innerWidth; });
 
   // touch: drag anywhere on the left half to run, tap the right half to jump, tap again to dive
   const touch = { dir: 0, jump: false, tapped: false, used: false, id: null, x0: 0, jid: null };
@@ -74,7 +75,7 @@
   G.Input = {
     poll: readPads,
     touch,
-    endFrame() { pressed.clear(); touch.tapped = false; for (let i = 0; i < 2; i++) padPrev[i] = pad[i]; },
+    endFrame() { pressed.clear(); touch.tapped = false; click = null; for (let i = 0; i < 2; i++) padPrev[i] = pad[i]; },
     key: (code) => pressed.has(code),
     // solo: player 1 accepts both keyboard layouts
     player(i, solo) {
@@ -102,8 +103,9 @@
         right: anyPressed(['KeyD', 'ArrowRight']) || pp('right'),
         confirm: anyPressed(['Space', 'Enter', 'KeyJ']) || pp('jump') || pp('start'),
         // any player's JUMP (incl. W / Up, which navigate menus): for "press jump" prompts
-        jump: anyPressed(JUMP_KEYS) || pp('jump') || touch.tapped,
+        jump: anyPressed(JUMP_KEYS) || pp('jump') || touch.tapped || click !== null,
         tap: touch.tapped,
+        click,
         back: anyPressed(['Escape', 'Backspace']) || pp('back'),
         pause: anyPressed(['Escape', 'KeyP']) || pp('start'),
       };

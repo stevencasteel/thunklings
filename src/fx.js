@@ -96,10 +96,10 @@
   let dustCv = null, gasCv = null;
   function soft(col) { const cv = G.Art.canvas(32, 32), g = cv.getContext('2d'), r = g.createRadialGradient(16, 16, 2, 16, 16, 16); r.addColorStop(0, `rgba(${col},0.8)`); r.addColorStop(0.6, `rgba(${col},0.4)`); r.addColorStop(1, `rgba(${col},0)`); g.fillStyle = r; g.fillRect(0, 0, 32, 32); return cv; }
   FX.back = function (c, t) { for (const m of FX.motes) G.Art.glow(c, m.x, m.y, m.r * 1.6, m.c, 0.3 + 0.25 * Math.sin(t * 1.7 + m.p)); };
-  FX.mid = function () {};
+  // impact light goes behind the actors, so it silhouettes them instead of washing them out
+  FX.mid = function (c) { for (const l of FX.lights) { const k = 1 - l.t / l.life; G.Art.glow(c, l.x, l.y, l.r * (1.25 - 0.25 * k), l.rgb, l.a * k * k); } };
   FX.front = function (c) {
     if (!dustCv) { dustCv = soft('206,194,214'); gasCv = soft('190,224,120'); }
-    for (const l of FX.lights) { const k = 1 - l.t / l.life; G.Art.glow(c, l.x, l.y, l.r * (1.25 - 0.25 * k), l.rgb, l.a * k * k); }
     for (const q of FX.parts) {
       const k = q.t / q.life;
       if (q.k === 'dust') { const s = q.s * (0.7 + 1.1 * k); c.globalAlpha = (1 - k) * 0.72; c.drawImage(q.c === 'gas' ? gasCv : dustCv, q.x - s, q.y - s, s * 2, s * 2); }

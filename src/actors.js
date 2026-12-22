@@ -15,7 +15,7 @@
   // ------------------------------------------------------------------ Thunkling
   class Player {
     constructor(idx, x) {
-      Object.assign(this, { idx, w: P.w, h: P.h, isPlayer: true, out: false, invuln: 0, bubble: false, pump: 0 });
+      Object.assign(this, { idx, w: P.w, h: P.h, isPlayer: true, out: false, invuln: 0, guard: 0, bubble: false, pump: 0 });
       this.place(x);
     }
     place(x) {
@@ -37,6 +37,7 @@
       if (this.out) return;
       this.t += dt;
       this.invuln = Math.max(0, this.invuln - dt);
+      if (this.grounded) this.guard = Math.max(0, this.guard - dt); // a moment to find your feet between bops
       this.crest = Math.max(0, this.crest - dt);
       this.sx += (1 - this.sx) * Math.min(1, dt * 13);
       this.sy += (1 - this.sy) * Math.min(1, dt * 13);
@@ -160,8 +161,8 @@
     }
     // knocked into the air. The only bad thing that can happen to you... until the tongue comes out.
     bop(g, dir, a, by) {
-      if (this.out || this.state === 'caught' || this.state === 'stuck' || this.invuln > 0) return false;
-      this.state = 'tumble'; this.tumble = 0.34; this.grounded = false; this.perch = null; this.airT = 0; this.cut = true;
+      if (this.out || this.state === 'caught' || this.state === 'stuck' || this.invuln > 0 || this.guard > 0) return false;
+      this.state = 'tumble'; this.tumble = 0.34; this.guard = 0.7; this.grounded = false; this.perch = null; this.airT = 0; this.cut = true;
       this.vy = -(218 + 8 * Math.min(18, a)); this.vx = dir * 74; this.facing = -dir || 1;
       G.emit('bop', { player: this, by });
       return true;
@@ -185,7 +186,7 @@
     get edible() {
       if (this.dead) return false;
       if (this.state === 'air') return this.soft;
-      return this.state === 'fly' || this.state === 'dive' || this.state === 'swoop' || this.state === 'carry' || (this.type === 'wisp' && this.state === 'hop' && this.t > 0.08);
+      return this.state === 'fly' || this.state === 'dive' || this.state === 'carry' || this.state === 'flee' || (this.type === 'wisp' && this.state === 'hop' && this.t > 0.08);
     }
     get weight() { return this.def.weight; }
 

@@ -197,10 +197,10 @@
       for (const e of g.critters) if (e.state !== 'hang' && e.state !== 'enter') A.shadow(c, e.x, e.y, e.w * 1.25);
       for (const p of g.players) if (!p.out && p.state !== 'stuck' && !p.perch) A.shadow(c, p.x, p.y, 17);
       tells(c, g, t);
+      FX.mid(c, t);
       for (const e of g.critters) if (e.state === 'hang' || e.state === 'walk' || e.state === 'dazed' || e.state === 'enter') {
         if (e.state === 'enter') { c.save(); c.beginPath(); c.rect(39, 0, W - 78, H); c.clip(); A.critter(c, e, t); c.restore(); } else A.critter(c, e, t);
       }
-      FX.mid(c, t);
       A.king(c, g.king, t);
       logs(c);
       for (const r of g.rocks) A.rock(c, r, t);

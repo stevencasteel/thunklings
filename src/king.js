@@ -51,7 +51,7 @@
       switch (this.state) {
         case 'idle': case 'walk': this.idle(dt, g); break;
         case 'windup': {
-          this.dir = sign(this.leap.x1 - this.x) || this.dir;
+          if (!this.tongue && !this.meal && this.spiced <= 0) this.dir = sign(this.leap.x1 - this.x) || this.dir;
           if (this.t >= this.leap.wind && !this.tongue && !this.meal) {
             this.leap.x0 = this.x; this.leap.y0 = this.y; this.grounded = false; this.set('leap'); this.sx = 0.8; this.sy = 1.25;
             G.emit('kingLeap', { king: this });
@@ -98,7 +98,7 @@
       this.set('idle'); this.sx = 1.34; this.sy = 0.68;
       this.actT = hot ? Math.max(0.75, 1.5 - this.level * 0.06) : 4 + Math.random() * 2;
       G.Drum.thunk(this.x, hot ? 12 + this.level * 0.3 : 8 + this.level * 0.2, { kind: 'king', reach: hot ? 260 : 150 });
-      for (const p of g.players) if (p.grounded && !p.perch && Math.abs(p.x - this.x) < this.halfW + 4) { p.invuln = Math.min(p.invuln, 0); p.bop(g, sign(p.x - this.x), 12, 'king'); }
+      for (const p of g.players) if (p.grounded && !p.perch && Math.abs(p.x - this.x) < this.halfW + 4) { p.guard = 0; p.bop(g, sign(p.x - this.x), 12, 'king'); }
       g.tossNear(this.x, this.halfW, 13, null);
       if (hot) g.shakeCeiling();
       G.emit('kingLand', { king: this, hot });
@@ -108,7 +108,7 @@
     // Anything airborne in reach. Critters are snapped up almost at once; thunklings get a fair warning.
     watch(dt, g) {
       const busy = !this.canLash;
-      const lockT = (this.hangry ? K.lockHangry : K.lock) - K.lockGrow * this.level;
+      const lockT = (this.hangry ? K.lockHangry : K.lock) - K.lockGrow * this.level + (g.hint && g.hint.step < 2 ? 0.5 : 0); // patient until you know the rule
       let prey = null;
       for (const p of g.players) {
         p.inReach = !p.out && g.phase === 'eat' && !this.asleep && this.inReach(p);

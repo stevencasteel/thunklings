@@ -172,7 +172,7 @@
   G.on('whiff', (d) => say(d.player.x, d.player.y - 34, 'phew!', 7.5, ST.body, { life: 0.7, rise: 8 }));
   G.on('spicy', (d) => say(d.king.x, d.king.y - d.king.h * 1.3, 'HOT! HOT! HOT!', 13, ST.red, { pop: true }));
   G.on('brainfreeze', (d) => say(d.king.x, d.king.y - d.king.h * 1.35, 'BRAIN FREEZE', 13, ST.ice, { pop: true, life: 1.6, rise: 8 }));
-  G.on('hangry', () => { UI.toast = { str: 'HANGRY!', t: 0, life: 2.4, st: ST.red, size: 26, sub: 'Feed him before he feeds himself' }; });
+  G.on('hangry', () => { UI.toast = { str: 'HANGRY!', t: 0, life: 1.7, st: ST.red, size: 26, sub: 'Feed him before he feeds himself', y: 50 }; });
   G.on('burp', (d) => say(clamp(d.king.mouth.x + d.king.dir * 40, 90, W - 90), d.king.mouth.y - 26, 'BUUURP!', 26, ST.green, { pop: true, life: 1.4, rise: 12, tilt: -0.05 }));
   G.on('gifts', () => { UI.toast = { str: 'He burped up some treasure. Jump into one to keep it.', t: 0, life: 99, st: ST.white, size: 10, gift: true }; });
   G.on('gift', (d) => { UI.toast = { str: d.gift.name + '!', t: 0, life: 1.1, st: ST.teal, size: 17 }; });
@@ -306,7 +306,7 @@
     for (let i = 0; i < 3; i++) { const k = (t * 0.42 + i / 3) % 1, m = g.king; T(c, 'Z', m.x + m.dir * m.h * 0.5 + 10 + k * 26 + Math.sin(k * 7) * 4, m.y - m.h * 0.55 - k * 42, 8 + k * 9, ST.ice, 'center', Math.sin(k * Math.PI)); }
   }
   function pause(c) {
-    dim(c, 0.68); T(c, 'PAUSED', W / 2, 74, 30, ST.big, 'center');
+    dim(c, 0.74); T(c, 'PAUSED', W / 2, 74, 30, ST.big, 'center');
     const L = [['Move', 'A D   or   \u2190 \u2192'], ['Jump', 'W, SPACE   or   \u2191'], ['Dive', 'jump again in the air, or S / \u2193'], ['Bounce', 'hold jump as you land a dive'], ['Brace', 'hold S / \u2193 on the ground']];
     L.forEach(([a, b], i) => { T(c, a, W / 2 - 14, 108 + i * 15, 10, ST.white, 'right'); T(c, b, W / 2 + 2, 108 + i * 15, 9, ST.body, 'left'); });
     T(c, 'ESC resume     M sound     Q quit to title', W / 2, 196, 9, ST.gold, 'center');
@@ -315,12 +315,12 @@
     const g = G.Game, t = g.t;
     if (!G.Art.ready()) { const p = G.Art.progress(); c.fillStyle = '#12081f'; c.fillRect(0, 0, W, H); c.fillStyle = '#33244a'; c.fillRect(W / 2 - 60, H / 2 - 2, 120, 4); c.fillStyle = '#ffc64a'; c.fillRect(W / 2 - 60, H / 2 - 2, 120 * p, 4); return; }
     if (g.state === 'title') return title(c, g, t);
-    gifts(c, g, t); words(c); snore(c, g, t);
+    gifts(c, g, t); if (!g.paused) words(c); snore(c, g, t);
     if (g.state === 'over') return over(c, g, t);
     if (g.state === 'won') return won(c, g, t);
     hud(c, g, t);
+    if (g.paused) return pause(c);
     if (UI.banner && g.phase === 'eat') banner(c, UI.banner, t); else coach(c, g);
-    if (UI.toast) toast(c, UI.toast, UI.toast.gift ? H - 9 : UI.banner ? 104 : 60);
-    if (g.paused) pause(c);
+    if (UI.toast) toast(c, UI.toast, UI.toast.gift ? H - 9 : UI.toast.y || (UI.banner ? 104 : 60));
   };
 })();

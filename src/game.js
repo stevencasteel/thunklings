@@ -179,7 +179,7 @@
       emit('gulp', { king: k, n, pts, items, craved, spicy, cold, calmed: was && !k.hangry });
       if (spicy) { // HOT HOT HOT
         k.actT = 0.35; k.spiced = 1.6; emit('spicy', { king: k });
-        if (!k.leap && k.grounded) k.startLeap(k.x + (Math.random() < 0.5 ? -60 : 60), this);
+        if (!k.leap && k.grounded) k.startLeap(k.x + k.dir * 60, this);
       }
       if (cold) { k.frozen = 2.4; emit('brainfreeze', { king: k }); }
       if (this.state === 'title') this.belly = 0.6;
@@ -249,9 +249,10 @@
       G.Input.endFrame();
     },
     title(m) {
-      const n = 2;
-      if (m.up || m.down) { this.menu = (this.menu + 1) % n; emit('select', {}); }
-      if (m.confirm || m.tap) this.newRun(this.menu + 1);
+      if (m.up || m.down || m.left || m.right) { this.menu = 1 - this.menu; emit('select', {}); }
+      if (m.click !== null) this.menu = m.click > 0.5 ? 1 : 0;
+      if (m.tap) this.menu = 0;
+      if (m.confirm || m.tap || m.click !== null) this.newRun(this.menu + 1);
     },
 
     step(dt) {
