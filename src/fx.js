@@ -64,7 +64,7 @@
   on('hangry', (d) => { flash(0.35, '255,60,30'); shake(0.9); punch(0.07, d.king.x, d.king.y - 30); });
   on('full', (d) => { shake(0.3); punch(0.06, d.king.x, d.king.y - 40); });
   on('burp', (d) => {
-    const m = d.king.mouth; shake(1); flash(0.3, '214,240,150');
+    const m = d.king.mouth; shake(1); flash(0.16, '190,236,120');
     for (let i = 0; i < 64; i++) add({ k: 'dust', x: m.x, y: m.y, vx: d.king.dir * rnd(60, 620), vy: rnd(-250, 90) * (0.4 + R()), drag: 2.4, s: rnd(5, 15), life: rnd(0.7, 1.5), c: 'gas' });
   });
   on('grow', (d) => { stars(d.king.x, d.king.y - d.king.h * 0.6, 16, 170); light(d.king.x, d.king.y - d.king.h * 0.5, 90, '255,226,150', 0.7, 0.6); });

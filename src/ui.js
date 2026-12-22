@@ -173,9 +173,10 @@
   G.on('gulp', (d) => {
     if (G.Game.state === 'title') return;
     const k = d.king, x = clamp(k.x, 60, W - 60), y = k.y - k.h * 1.2 - 12;
-    if (d.pts > 0) say(x, y, `+${d.pts.toLocaleString('en-US')}`, 8 + Math.min(8, d.n * 1.4), d.n >= 3 ? ST.big : ST.white, { life: 1.1 });
-    if (d.n >= 2) say(x + 6, y - 14 - d.n, d.n >= 7 ? `x${d.n} BANQUET!` : d.n >= 5 ? `x${d.n} FEAST!` : `x${d.n}`, 12 + Math.min(12, d.n * 1.8), d.n >= 5 ? ST.red : ST.big, { life: 1.25, tilt: -0.06, pop: true });
-    if (d.craved) say(x - 34, y - 2, 'YUM!', 11, ST.green, { tilt: 0.1, pop: true });
+    UI.words = UI.words.filter((w) => !w.bite); // one mouthful at a time
+    if (d.pts > 0) say(x, y, `+${d.pts.toLocaleString('en-US')}`, 8 + Math.min(8, d.n * 1.4), d.n >= 3 ? ST.big : ST.white, { life: 1.1, bite: true });
+    if (d.n >= 2) say(x + 6, y - 14 - d.n, d.n >= 7 ? `x${d.n} BANQUET!` : d.n >= 5 ? `x${d.n} FEAST!` : `x${d.n}`, 12 + Math.min(12, d.n * 1.8), d.n >= 5 ? ST.red : ST.big, { life: 1.25, tilt: -0.06, pop: true, bite: true });
+    if (d.craved) say(x - 34, y - 2, 'YUM!', 11, ST.green, { tilt: 0.1, pop: true, bite: true });
     if (d.calmed) UI.toast = { str: 'Phew. He\u2019s calm. For now.', t: 0, life: 2.2, st: ST.green };
   });
   G.on('thunk', (d) => { if (G.Game.state === 'play' && d.kind === 'thunk' && !d.aftershock && d.a > 16.5) say(d.x, G.SKIN.y - 40, 'THUNK!', 15, ST.big, { life: 0.6, rise: 8, pop: true, tilt: (d.x % 2 ? 1 : -1) * 0.08 }); });
@@ -186,9 +187,9 @@
   G.on('plop', (d) => { const g = G.Game, e = d.critter, k = g.king; if (g.state !== 'play' || g.phase !== 'eat' || e.seen || !e.by || !e.soft || e.type === 'wisp' || k.asleep || g.t - farT < 2.5) return; farT = g.t; say(e.x, e.y - 20, 'out of reach!', 7.5, ST.body, { life: 0.9, rise: 8 }); });
   G.on('spat', (d) => say(d.king.mouth.x + d.king.dir * 22, d.king.mouth.y - 14, d.last ? 'PTOO!' : 'BLEH!', 15, ST.green, { pop: true, tilt: -0.1 }));
   G.on('whiff', (d) => say(d.player.x, d.player.y - 34, 'phew!', 7.5, ST.body, { life: 0.7, rise: 8 }));
-  G.on('spicy', (d) => say(d.king.x, d.king.y - d.king.h * 1.3, 'HOT! HOT! HOT!', 13, ST.red, { pop: true }));
-  G.on('brainfreeze', (d) => say(d.king.x, d.king.y - d.king.h * 1.35, 'BRAIN FREEZE', 13, ST.ice, { pop: true, life: 1.6, rise: 8 }));
-  G.on('hangry', () => { UI.toast = { str: 'HANGRY!', t: 0, life: 1.7, st: ST.red, size: 26, sub: 'Feed him before he feeds himself', y: 50 }; });
+  G.on('spicy', (d) => say(d.king.x, Math.max(46, d.king.y - d.king.h * 1.2 - 34), 'HOT! HOT! HOT!', 13, ST.red, { pop: true }));
+  G.on('brainfreeze', (d) => say(d.king.x, Math.max(46, d.king.y - d.king.h * 1.2 - 44), 'BRAIN FREEZE', 13, ST.ice, { pop: true, life: 1.6, rise: 8 }));
+  G.on('hangry', () => { UI.banner = null; UI.toast = { str: 'HANGRY!', t: 0, life: 1.7, st: ST.red, size: 26, sub: 'Feed him before he feeds himself', y: 50 }; });
   G.on('burp', (d) => say(clamp(d.king.mouth.x + d.king.dir * 40, 90, W - 90), d.king.mouth.y - 26, 'BUUURP!', 26, ST.green, { pop: true, life: 1.4, rise: 12, tilt: -0.05 }));
   G.on('gifts', () => { UI.toast = { str: 'A present! Jump into one to keep it', t: 0, life: 99, st: ST.white, size: 13, gift: true }; });
   G.on('gift', (d) => { UI.toast = { str: d.gift.name + '!', t: 0, life: 1.1, st: ST.teal, size: 17 }; });

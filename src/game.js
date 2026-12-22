@@ -277,7 +277,7 @@
           if (this.state !== 'over') this.kitchen(dt);
           if (this.state !== 'play') break;
           if (!k.hangry && k.frozen <= 0 && !k.tongue && !k.meal && this.courseT > 2.5) this.belly = Math.max(0, this.belly - this.def.drain * dt);
-          if (this.belly <= 0 && !k.hangry && this.courseT > 1.6) { k.hangry = true; k.actT = 0.9; this.stats.rampages++; emit('hangry', { king: k }); }
+          if (this.belly <= 0 && !k.hangry && this.courseT > (this.def.finale ? 3.2 : 1.6)) { k.hangry = true; k.actT = 0.9; this.stats.rampages++; emit('hangry', { king: k }); }
           break;
         }
         case 'full': if (this.phaseT > 0.95) this.burp(); break;
