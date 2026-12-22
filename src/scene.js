@@ -179,7 +179,7 @@
 
   // the last heart: only the hat comes back out, and the first critter to wander past walks off with it
   function lastHat(c, p, t) {
-    if (t - p.outT > 1.6 && !(p.thief && !p.thief.dead)) p.thief = G.Game.critters.find((e) => !e.dead && e.state === 'walk' && ['grub', 'blob', 'mole', 'quill'].includes(e.type) && Math.abs(e.x - p.hatX) < 9);
+    if (t - p.outT > 1.6 && !(p.thief && !p.thief.dead)) p.thief = G.Game.critters.find((e) => !e.dead && e.state === 'walk' && ['grub', 'mole', 'quill'].includes(e.type) && Math.abs(e.x - p.hatX) < 9);
     const e = p.thief;
     if (e && !e.dead) { G.Art.hat(c, p.idx, e.x + e.dir * 2, e.y - e.h * 0.92, 15, Math.sin(t * 7) * 0.07); return; }
     const u = t - p.outT, k = G.clamp(u / 0.75, 0, 1), x1 = G.clamp(p.x + p.outDir * 62, 62, W - 62), x = p.x + (x1 - p.x) * k;

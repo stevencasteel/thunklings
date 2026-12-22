@@ -71,7 +71,7 @@ src/audio.js     drum-circle score and effects, all synthesised
 src/input.js     keyboard, gamepad, touch, mouse
 src/main.js      fixed-timestep loop and scaling
 src/qa.js        ?qa=1 test bridge (inert otherwise)
-tools/           art-processing scripts
+tools/           art-processing scripts, and promo.js, which stages the store art
 tools/qa/        test gate: syntax, lint, screenshots, bot playthroughs
 DESIGN.md        why it is the way it is
 ```
@@ -80,7 +80,7 @@ DESIGN.md        why it is the way it is
 
 ```bash
 cd tools/qa && npm install && cd ../..
-node tools/qa/check.js             # syntax + lint + 14 screenshots + bots playing whole runs
+node tools/qa/check.js             # lint, 14 screenshots, bots playing whole runs, balance (about 20 s)
 node tools/qa/balance.js 1 0.4 20  # headless balance: players, bot skill, runs
 ```
 

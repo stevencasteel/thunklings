@@ -57,11 +57,15 @@ Between courses he burps up three gifts and you touch one. No shop, no currency,
 * The wave **is** the effect. Particles are few and physical (dust, stone chips, slime).
 * Colour has a job: amber and teal waves are the players', **red always means the king or danger**.
 * Before a dive, the ground lights up as far as the wave would still toss a grub.
+* The king's reach is a dome that lights up whenever something is in the air. Food tossed outside it
+  says so ("out of reach!").
+* Danger on the ground is always the same mark: a red lip on the stone, as wide as the trouble.
 * When the king aims at you, a ring closes and a tick rises. The same rule applies to both sides:
   touch the ground in time and the tongue misses.
 * In solo play your own waves never knock you down; they boost your jump. In co-op your partner's do.
 * Thunks are tuned. Where you land picks the note, always in key with the drum-circle score.
-* The tutorial is three lines, each gone once you've done it. The king is patient until then.
+* The tutorial is four lines, each gone once you've done it. The king is patient until then.
+* Food has its own colours (toast grubs, pink jelly) that nothing else in the cave uses.
 
 ## Balance
 
