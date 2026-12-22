@@ -80,7 +80,7 @@ DESIGN.md        why it is the way it is
 
 ```bash
 cd tools/qa && npm install && cd ../..
-node tools/qa/check.js             # lint, 14 screenshots, bots playing whole runs, balance (about 20 s)
+node tools/qa/check.js             # lint, rules, 14 screenshots, bots playing whole runs, balance (about 20 s)
 node tools/qa/balance.js 1 0.4 20  # headless balance: players, bot skill, runs
 ```
 

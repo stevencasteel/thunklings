@@ -21,7 +21,7 @@
     place(x) {
       Object.assign(this, {
         x, y: S.y, vx: 0, vy: 0, state: 'ok', t: 0, facing: this.idx ? -1 : 1, grounded: true, perch: null,
-        coyote: 0, buffer: 0, cut: true, airT: 0, lock: 0, tumble: 0, crest: 0, brace: false, rot: 0,
+        coyote: 0, buffer: 0, cut: true, airT: 0, lock: 0, tumble: 0, eager: false, crest: 0, brace: false, rot: 0,
         sx: 1, sy: 1, stride: 0, slamY: 0, holder: null, inReach: false,
       });
     }
@@ -42,6 +42,7 @@
       this.sx += (1 - this.sx) * Math.min(1, dt * 13);
       this.sy += (1 - this.sy) * Math.min(1, dt * 13);
       if (this.state === 'caught') return; // the king owns our position now
+      if (this.state === 'grabbed' && (!this.holder || this.holder.held !== this)) { this.state = 'ok'; this.holder = null; } // whoever had us is gone
       if (this.state === 'grabbed') { if (inp.jumpPressed || inp.downPressed) this.holder && this.holder.release(g, true); return; }
 
       this.brace = this.grounded && !this.perch && inp.down && this.state === 'ok';
@@ -64,6 +65,7 @@
 
       if (this.state === 'tumble') {
         this.tumble -= dt;
+        if (inp.jumpPressed || inp.downPressed) this.eager = true; // you can't dive while spinning, but you can already want to
         if (this.tumble <= 0) { this.state = 'ok'; this.rot = 0; } else { this.rot += dt * 11 * sign(this.vx || 1); dir *= 0.35; }
       }
       if (dir) this.facing = sign(dir);
@@ -73,7 +75,7 @@
       // --- in the air
       if (!this.grounded) {
         this.airT += dt; this.coyote -= dt;
-        const wantSlam = inp.downPressed || (inp.jumpPressed && this.coyote <= 0);
+        const wantSlam = this.eager || inp.downPressed || (inp.jumpPressed && this.coyote <= 0);
         if (this.state === 'ok' && wantSlam && this.airT > 0.05) { this.startSlam(g); return; }
         if (inp.jumpPressed && this.coyote > 0 && this.state === 'ok') { this.jump(g); return; }
         if (!inp.jump && this.vy < 0 && !this.cut) { this.vy *= P.jumpCut; this.cut = true; }
@@ -124,7 +126,7 @@
       G.emit('rebound', { player: this });
     }
     startSlam(g) {
-      this.state = 'slam'; this.t = 0; this.slamY = this.y; this.vx *= 0.25; this.vy = -46; this.rot = 0;
+      this.state = 'slam'; this.eager = false; this.t = 0; this.slamY = this.y; this.vx *= 0.25; this.vy = -46; this.rot = 0;
       this.sx = 1.15; this.sy = 0.88;
       G.emit('slamStart', { player: this });
     }
@@ -146,7 +148,7 @@
     }
     land(g, perch) {
       const v = this.vy;
-      this.vy = 0; this.grounded = true; this.perch = perch; this.cut = true; this.lock = 0;
+      this.vy = 0; this.grounded = true; this.perch = perch; this.cut = true; this.lock = 0; this.eager = false;
       if (this.state === 'tumble') { this.state = 'ok'; this.rot = 0; this.tumble = 0; }
       const k = clamp(v / 420, 0, 1);
       this.sx = 1 + 0.36 * k; this.sy = 1 - 0.32 * k;
@@ -161,8 +163,8 @@
     }
     // knocked into the air. The only bad thing that can happen to you... until the tongue comes out.
     bop(g, dir, a, by) {
-      if (this.out || this.state === 'caught' || this.state === 'stuck' || this.invuln > 0 || this.guard > 0) return false;
-      this.state = 'tumble'; this.tumble = 0.34; this.guard = 0.7; this.grounded = false; this.perch = null; this.airT = 0; this.cut = true;
+      if (this.out || this.state === 'caught' || this.state === 'grabbed' || this.state === 'stuck' || this.invuln > 0 || this.guard > 0) return false;
+      this.state = 'tumble'; this.tumble = 0.34; this.eager = false; this.guard = 0.7; this.grounded = false; this.perch = null; this.airT = 0; this.cut = true;
       this.vy = -(218 + 8 * Math.min(18, a)); this.vx = dir * 74; this.facing = -dir || 1;
       G.emit('bop', { player: this, by });
       return true;
@@ -249,7 +251,8 @@
       if (this.type === 'blob' && a >= 8.5) { g.split(this, a, dir, by); return; }
       if (this.type === 'quill') { this.soft = this.state === 'dazed'; if (!this.soft) { a *= 0.5; } }
       this.set('air'); this.airT = 0; this.by = by || null;
-      this.vy = -(118 + 13.5 * (this.type === 'quill' && !this.soft ? a : e));
+      const top = Math.sqrt(2 * (g.gifts.float ? 500 : 690) * Math.max(20, this.y - 30)); // never off the top of the screen
+      this.vy = -Math.min(top, 118 + 13.5 * (this.type === 'quill' && !this.soft ? a : e));
       this.vx = dir * (30 + 5.4 * e) + (Math.random() - 0.5) * 14;
       this.spin = (dir || (Math.random() < 0.5 ? -1 : 1)) * (5 + Math.random() * 4);
       this.sx = 0.75; this.sy = 1.3;

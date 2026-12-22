@@ -16,7 +16,7 @@
   window.addEventListener('keydown', (e) => {
     if (BLOCK.has(e.code)) e.preventDefault();
     if (!down.has(e.code)) pressed.add(e.code);
-    down.add(e.code);
+    down.add(e.code); touch.used = false; // prompts follow whatever was used last
     G.Audio && G.Audio.init();
   });
   window.addEventListener('keyup', (e) => down.delete(e.code));
@@ -25,10 +25,11 @@
   window.addEventListener('pointerdown', (e) => { G.Audio && G.Audio.init(); if (e.pointerType === 'mouse') click = e.clientX / innerWidth; });
 
   // touch: drag anywhere on the left half to run, tap the right half to jump, tap again to dive
-  const touch = { dir: 0, jump: false, tapped: false, used: false, id: null, x0: 0, jid: null };
+  const coarse = (q) => !!window.matchMedia && window.matchMedia(q).matches;
+  const touch = { dir: 0, jump: false, tapped: false, any: false, used: coarse('(pointer: coarse)') && !coarse('(any-pointer: fine)'), id: null, x0: 0, jid: null };
   const T = { passive: false };
   window.addEventListener('touchstart', (e) => {
-    e.preventDefault(); touch.used = true; G.Audio && G.Audio.init();
+    e.preventDefault(); touch.used = touch.any = true; G.Audio && G.Audio.init();
     for (const t of e.changedTouches) {
       if (t.clientX < innerWidth * 0.5) { touch.id = t.identifier; touch.x0 = t.clientX; } else { touch.jid = t.identifier; touch.jump = true; touch.tapped = true; }
     }
@@ -47,7 +48,8 @@
   // gamepads
   const pad = [{}, {}], padPrev = [{}, {}];
   function readPads() {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let pads = [];
+    try { pads = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { /* blocked by the page we're embedded in */ }
     let slot = 0;
     for (let i = 0; i < pads.length && slot < 2; i++) {
       const p = pads[i];
@@ -75,7 +77,7 @@
   G.Input = {
     poll: readPads,
     touch,
-    endFrame() { pressed.clear(); touch.tapped = false; click = null; for (let i = 0; i < 2; i++) padPrev[i] = pad[i]; },
+    endFrame() { pressed.clear(); touch.tapped = touch.any = false; click = null; for (let i = 0; i < 2; i++) padPrev[i] = pad[i]; },
     key: (code) => pressed.has(code),
     // solo: player 1 accepts both keyboard layouts
     player(i, solo) {
@@ -103,8 +105,8 @@
         right: anyPressed(['KeyD', 'ArrowRight']) || pp('right'),
         confirm: anyPressed(['Space', 'Enter', 'KeyJ']) || pp('jump') || pp('start'),
         // any player's JUMP (incl. W / Up, which navigate menus): for "press jump" prompts
-        jump: anyPressed(JUMP_KEYS) || pp('jump') || touch.tapped || click !== null,
-        tap: touch.tapped,
+        jump: anyPressed(JUMP_KEYS) || pp('jump') || touch.any || click !== null,
+        tap: touch.any, // anywhere, unlike the in-game tap
         click,
         back: anyPressed(['Escape', 'Backspace']) || pp('back'),
         pause: anyPressed(['Escape', 'KeyP']) || pp('start'),

@@ -251,7 +251,7 @@
   }
   function banner(c, b, t) {
     const a = Math.min(1, b.t * 4, (b.life - b.t) * 3), y = 58, s = 0.7 + 0.3 * outBack(b.t / 0.28, 2), d = b.def;
-    const top = d.finale ? 'FINAL COURSE' : b.i >= G.COURSES.length ? 'ENDLESS' : `COURSE ${b.i + 1}`;
+    const top = b.i >= G.COURSES.length ? 'ENDLESS' : d.finale ? 'FINAL COURSE' : `COURSE ${b.i + 1}`;
     T(c, top, W / 2, y - 18, 8.5, ST.teal, 'center', a);
     const size = d.name.length > 18 ? 20 : 24, wd = T(c, d.name, W / 2, y, size, d.finale ? ST.red : ST.big, 'center', a, s);
     if (d.add) { c.globalAlpha = a; for (const m of [-1, 1]) { c.save(); c.translate(W / 2 + m * (wd / 2 + 20), y + 9 - Math.abs(Math.sin(t * 6)) * 5); c.scale(-m, 1); G.Art.icon(c, d.add, 0, 0, 20); c.restore(); } c.globalAlpha = 1; }
@@ -298,7 +298,8 @@
     const im = G.IMG.logo;
     if (im) { const w = 222, h = (w * im.height) / im.width; c.drawImage(im, W / 2 - w / 2, 6 + Math.sin(t * 1.7) * 1.6, w, h); }
     T(c, 'Drum the ground.  Feed the king.  Stay off the menu.', W / 2, 82, 9.2, ST.body, 'center');
-    ['1 PLAYER', '2 PLAYERS'].forEach((s, i) => {
+    if (touch()) T(c, 'TAP TO PLAY', W / 2, 103, 15, ST.big, 'center', 1, 1 + Math.sin(t * 6) * 0.025); // one screen, one pair of thumbs
+    else ['1 PLAYER', '2 PLAYERS'].forEach((s, i) => {
       const on = g.menu === i, x = W / 2 + (i ? 58 : -58);
       T(c, s, x, 103, on ? 15 : 12.5, on ? ST.big : ST.dim, 'center', 1, on ? 1 + Math.sin(t * 6) * 0.025 : 1);
       if (on) { c.fillStyle = '#ffc64a'; c.strokeStyle = PLUM; c.lineWidth = 1.4; const ax = x - 47 + Math.sin(t * 6) * 1.5; c.beginPath(); c.moveTo(ax - 4, 98.5); c.lineTo(ax + 4, 103); c.lineTo(ax - 4, 107.5); c.closePath(); c.stroke(); c.fill(); }
@@ -322,7 +323,7 @@
   function over(c, g, t) {
     const k = ease(g.phaseT / 0.5); curtain(c, k, 0.86);
     T(c, 'STILL HUNGRY', W / 2, 26, 28, ST.red, 'center', k, 0.8 + 0.2 * outBack(g.phaseT / 0.4));
-    tally(c, g, k, g.newBest ? 'NEW BEST!' : `Course ${g.course + 1} of ${G.COURSES.length}: ${g.def.name.toLowerCase()}`, g.newBest ? ST.teal : ST.body);
+    tally(c, g, k, g.newBest ? 'NEW BEST!' : g.endless ? `Endless: ${g.def.name.toLowerCase()}` : `Course ${g.course + 1} of ${G.COURSES.length}: ${g.def.name.toLowerCase()}`, g.newBest ? ST.teal : ST.body);
     again(c, g, t, 'Tap to serve him again', 'JUMP to serve him again     ESC for title');
   }
   function won(c, g, t) {
@@ -338,9 +339,9 @@
   }
   function pause(c) {
     dim(c, 0.74); T(c, 'PAUSED', W / 2, 74, 30, ST.big, 'center');
-    const L = [['Move', 'A D   or   \u2190 \u2192'], ['Jump', 'W, SPACE   or   \u2191'], ['Dive', 'jump again in the air, or S / \u2193'], ['Bounce', 'hold jump as you land a dive'], ['Brace', 'hold S / \u2193 on the ground']];
+    const L = touch() ? [['Move', 'drag on the left side'], ['Jump', 'tap the right side'], ['Dive', 'tap again in the air'], ['Bounce', 'hold that tap as you land']] : [['Move', 'A D   or   \u2190 \u2192'], ['Jump', 'W, SPACE   or   \u2191'], ['Dive', 'jump again in the air, or S / \u2193'], ['Bounce', 'hold jump as you land a dive'], ['Brace', 'hold S / \u2193 on the ground']];
     L.forEach(([a, b], i) => { T(c, a, W / 2 - 14, 108 + i * 15, 10, ST.white, 'right'); T(c, b, W / 2 + 2, 108 + i * 15, 9, ST.body, 'left'); });
-    T(c, 'ESC resume     M sound     Q quit to title', W / 2, 196, 9, ST.gold, 'center');
+    T(c, touch() ? 'Tap to keep drumming' : 'ESC or click to resume     M sound     Q quit to title', W / 2, 196, 9, ST.gold, 'center');
   }
   UI.draw = function (c) {
     const g = G.Game, t = g.t;

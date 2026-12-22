@@ -52,6 +52,7 @@
     chainHop: 118,                  // how far the tongue can jump from one catch to the next
     react: 0.2,                     // a critter must be airborne this long before he notices
     lock: 0.64, lockHangry: 0.44, lockGrow: 0.012,   // a thunkling airborne in reach this long gets hunted (less, each course)
+    lockTumble: 0.5,                // ...but he aims this much slower while you tumble, so a stomp you react to is survivable
     tongueOut: 860, tongueIn: 820, reelPrey: 330,
     hungry: 0.34,                   // below this he gets restless; a rampage ends above it
     windup: 0.62, windupHangry: 0.5,

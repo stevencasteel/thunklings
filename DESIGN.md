@@ -60,6 +60,8 @@ Between courses he burps up three gifts and you touch one. No shop, no currency,
 * The king's reach is a dome that lights up whenever something is in the air. Food tossed outside it
   says so ("out of reach!").
 * Danger on the ground is always the same mark: a red lip on the stone, as wide as the trouble.
+* A stomp is a fright, not a sentence. He aims at half speed while you tumble, and a dive you press
+  mid-tumble comes out the moment it can. React and you live; freeze and you're dinner.
 * When the king aims at you, a ring closes and a tick rises. The same rule applies to both sides:
   touch the ground in time and the tongue misses.
 * In solo play your own waves never knock you down; they boost your jump. In co-op your partner's do.

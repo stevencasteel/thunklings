@@ -22,15 +22,19 @@
   for (const [k, fs] of Object.entries(ANIM)) for (const f of fs) LIST[`${k}_${f}`] = `${S}anim/${k}_${f}.webp`;
   const IMG = (G.IMG = {});
   const ASSETS = (G.ASSETS = { total: 0, loaded: 0, failed: [] });
-  for (const [k, src] of Object.entries(LIST)) {
+  // two more tries for a dropped request, then an empty picture: a missing sprite must never stop the game
+  function fetchArt(k, src, tries) {
     const im = new Image();
-    ASSETS.total++;
     im.onload = () => { IMG[k] = im; ASSETS.loaded++; };
-    im.onerror = () => { ASSETS.failed.push(src); console.warn('[thunk] missing asset:', src); };
-    im.src = src;
+    im.onerror = () => {
+      if (tries < 2) { setTimeout(() => fetchArt(k, src, tries + 1), 500 * (tries + 1)); return; }
+      IMG[k] = A.canvas(32, 32); ASSETS.failed.push(src); console.warn('[thunk] missing asset:', src);
+    };
+    im.src = src + (tries ? '?again=' + tries : '');
   }
-  A.ready = () => ASSETS.loaded + ASSETS.failed.length >= ASSETS.total && ASSETS.failed.length === 0;
-  A.progress = () => ASSETS.loaded / ASSETS.total;
+  for (const [k, src] of Object.entries(LIST)) { ASSETS.total++; fetchArt(k, src, 0); }
+  A.progress = () => (ASSETS.loaded + ASSETS.failed.length) / ASSETS.total;
+  A.ready = () => A.progress() >= 1;
 
   // ------------------------------------------------------------------ baked variants
   const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; };

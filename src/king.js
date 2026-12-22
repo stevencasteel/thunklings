@@ -98,7 +98,10 @@
       this.set('idle'); this.sx = 1.34; this.sy = 0.68;
       this.actT = hot ? Math.max(0.75, 1.5 - this.level * 0.06) : 4 + Math.random() * 2;
       G.Drum.thunk(this.x, hot ? 12 + this.level * 0.3 : 8 + this.level * 0.2, { kind: 'king', reach: hot ? 260 : 150 });
-      for (const p of g.players) if (p.grounded && !p.perch && Math.abs(p.x - this.x) < this.halfW + 4) { p.guard = 0; p.bop(g, sign(p.x - this.x), 12, 'king'); }
+      for (const p of g.players) if (p.grounded && !p.perch && Math.abs(p.x - this.x) < this.halfW + 4) { // launched high and wide, clear of his back
+        const s = sign(p.x - this.x); p.guard = 0;
+        if (p.bop(g, s, 18, 'king')) p.vx = s * (90 + 3.4 * Math.max(0, this.halfW + 12 - Math.abs(p.x - this.x)));
+      }
       g.tossNear(this.x, this.halfW, 13, null);
       if (hot) g.shakeCeiling();
       G.emit('kingLand', { king: this, hot });
@@ -114,7 +117,7 @@
         p.inReach = !p.out && g.phase === 'eat' && !this.asleep && this.inReach(p);
         const exposed = p.inReach && p.airborne && p.invuln <= 0 && p.state !== 'slam';
         if (exposed) {
-          p.lock = Math.min(1, p.lock + dt / lockT);
+          p.lock = Math.min(1, p.lock + (dt / lockT) * (p.state === 'tumble' ? K.lockTumble : 1)); // a stomp is a fright, not a sentence: react and you live
           if (p.lock >= 1 && !busy) prey = p;
         } else if (p.state !== 'slam') p.lock = Math.max(0, p.lock - dt * 5);
       }

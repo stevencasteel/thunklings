@@ -73,7 +73,7 @@
     burp() {
       const k = this.king;
       this.phase = 'burp'; this.phaseT = 0; k.set('burp'); k.sx = 1.3; k.sy = 0.8;
-      for (const e of this.critters) { if (e.dead) continue; const d = e.x < k.x ? -1 : 1; e.held = null; e.set('blown'); e.vx = d * (190 + Math.random() * 160); e.vy = -190 - Math.random() * 190; e.spin = d * 11; }
+      for (const e of this.critters) { if (e.dead) continue; const d = e.x < k.x ? -1 : 1; if (e.held) e.release(this, false); e.set('blown'); e.vx = d * (190 + Math.random() * 160); e.vy = -190 - Math.random() * 190; e.spin = d * 11; }
       for (const r of this.rocks) r.dead = true;
       G.Drum.thunk(k.x, 9, { kind: 'rock', reach: 320 });
       for (const p of this.players) p.invuln = Math.max(p.invuln, 1);
@@ -85,6 +85,7 @@
       const pick = [];
       if (this.hearts <= 2) pick.push('heart');
       while (pick.length < 3 && ids.some((i) => !pick.includes(i))) { const id = ids[(Math.random() * ids.length) | 0]; if (!pick.includes(id)) pick.push(id); }
+      if (!pick.length) { this.offers = []; this.phase = 'next'; return; } // he has nothing left to give
       const m = this.king.mouth;
       // one by each log and one in front of his nose. They sink slowly, so nobody is ever stuck here
       this.offers = pick.map((id, i) => ({ id, x: m.x, y: m.y, tx: [62, G.W / 2, G.W - 62][i], ty: 116, t: 0, popped: false }));
@@ -98,7 +99,7 @@
       emit('gift', { offer: o, player: p, gift: G.GIFTS[o.id] });
     },
     gameOver() {
-      this.state = 'over'; this.phaseT = 0; this.saveHi(); G.Audio.music(null);
+      this.state = 'over'; this.phase = 'over'; this.phaseT = 0; this.saveHi(); G.Audio.music(null);
       emit('over', {});
     },
     win() {
@@ -236,28 +237,48 @@
       this.t += dt;
       const m = G.Input.menu();
       if (G.Input.key('KeyM')) { const mu = G.Audio.toggleMute(); emit('mute', { muted: mu }); }
-      if (this.state === 'title') this.title(m);
-      else if (this.state === 'play') {
-        if (m.pause && this.phase !== 'lost') { this.paused = !this.paused; emit('pause', { on: this.paused }); }
-        else if (this.paused && G.Input.key('KeyQ')) { this.saveHi(); this.toTitle(); }
-      } else if (this.phaseT > 0.8) {
-        if (m.back) this.toTitle();
-        else if (m.confirm || m.jump) {
-          if (this.state === 'won') { this.state = 'play'; this.offerGifts(); this.king.set('idle'); this.king.level = 9; emit('seconds', {}); } else this.newRun(this.nPlayers);
-        }
-      }
-      if (!this.paused) this.step(dt);
+      // a press that worked a menu is spent: it doesn't also make somebody jump
+      if (!this.menus(m) && !this.paused) this.step(dt);
       G.Input.endFrame();
+    },
+    menus(m) {
+      if (this.state === 'title') return this.title(m);
+      if (this.state === 'play') {
+        // any tap or click resumes: phones have no Esc, and clicking is how you come back to a window
+        if (this.paused ? m.pause || m.tap || m.click !== null : m.pause && this.phase !== 'lost') { this.paused = !this.paused; emit('pause', { on: this.paused }); return true; }
+        if (this.paused && G.Input.key('KeyQ')) { this.saveHi(); this.toTitle(); return true; }
+        return false;
+      }
+      if (this.phaseT <= 0.8) return false;
+      if (m.back) { this.toTitle(); return true; }
+      if (!m.confirm && !m.jump) return false;
+      if (this.state === 'won') { this.state = 'play'; this.offerGifts(); this.king.set('idle'); this.king.level = 9; emit('seconds', {}); } else this.newRun(this.nPlayers);
+      return true;
     },
     title(m) {
       if (m.up || m.down || m.left || m.right) { this.menu = 1 - this.menu; emit('select', {}); }
       if (m.click !== null) this.menu = m.click > 0.5 ? 1 : 0;
       if (m.tap) this.menu = 0;
-      if (m.confirm || m.tap || m.click !== null) this.newRun(this.menu + 1);
+      if (!m.confirm && !m.tap && m.click === null) return false;
+      this.newRun(this.menu + 1);
+      return true;
+    },
+
+    // a player's controls. Presses made during hit-stop are kept for the first live step, so none get eaten
+    hands(p, i, solo) {
+      const q = G.Input.player(i, solo);
+      if (p.late) { q.jumpPressed = q.jumpPressed || p.late.jump; q.downPressed = q.downPressed || p.late.down; p.late = null; }
+      return q;
+    },
+    keepPresses() {
+      this.players.forEach((p, i) => {
+        const q = G.Input.player(i, this.nPlayers === 1), was = p.late || {};
+        if (q.jumpPressed || q.downPressed) p.late = { jump: q.jumpPressed || !!was.jump, down: q.downPressed || !!was.down };
+      });
     },
 
     step(dt) {
-      if (this.stop > 0) { this.stop = Math.max(0, this.stop - dt); emit('frozen', { dt }); return; }
+      if (this.stop > 0) { this.stop = Math.max(0, this.stop - dt); this.keepPresses(); emit('frozen', { dt }); return; }
       if (this.slow > 0) { this.slow = Math.max(0, this.slow - dt); dt *= 0.45; }
       this.phaseT += dt;
       if (this.state === 'play') { this.courseT += dt; this.stats.time += dt; if (this.hint) { this.hint.t += dt; if (this.hint.step === 2 && this.hint.t > 3.6) { this.hint.step = 3; this.hint.t = 0; } } }
@@ -265,7 +286,7 @@
       const watching = this.state === 'title' || this.state === 'won';
       for (const q of G.PERCHES) { q.v = (q.v || 0) + ((q.kick || 0) * 60 - (q.dip || 0) * 260 - (q.v || 0) * 9) * dt; q.kick = 0; if (!q.dip) q.dip = 0; q.dip += q.v * dt; }
       G.Drum.update(dt);
-      this.players.forEach((p, i) => p.update(dt, watching ? (this.state === 'title' ? G.Bot.think(p, this, dt) : none) : this.bot ? G.Bot.think(p, this, dt) : G.Input.player(i, solo), this));
+      this.players.forEach((p, i) => p.update(dt, watching ? (this.state === 'title' ? G.Bot.think(p, this, dt) : none) : this.bot ? G.Bot.think(p, this, dt) : this.hands(p, i, solo), this));
       for (const e of this.critters.slice()) if (!e.dead) e.update(dt, this);
       for (const r of this.rocks) r.update(dt, this);
       k.update(dt, this);

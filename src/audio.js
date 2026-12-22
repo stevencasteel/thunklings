@@ -55,11 +55,10 @@
   function schedule() {
     if (!ctx || muted) return;
     lockTicks();
-    if (!mood) return;
     const g = G.Game, k = g.king; let m = mood;
-    if (g.state === 'play') { if (k.hangry) m = 'rage'; else if (g.phase === 'gift' || g.phase === 'next') m = 'calm'; }
+    if (g.state === 'play') { if (k.hangry && m) m = 'rage'; else if (g.phase === 'gift' || g.phase === 'next') m = 'calm'; }
     if (g.state === 'won') m = 'lull';
-    if (g.paused) return;
+    if (!m || g.paused) return;
     const sd = 60 / TEMPO[m] / 4;
     if (next < ctx.currentTime) next = ctx.currentTime + 0.05;
     while (next < ctx.currentTime + 0.12) { beat(m, next + (step % 2 ? sd * 0.16 : 0), sd, g); next += sd; step++; }

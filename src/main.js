@@ -64,6 +64,7 @@
     acc += Math.min(0.1, (now - last) / 1000);
     last = now;
     try {
+      if (!G.Art.ready()) { acc = 0; G.Input.endFrame(); } // nothing moves behind the loading bar
       while (acc >= STEP) { tick(); acc -= STEP; }
       render();
     } catch (err) {

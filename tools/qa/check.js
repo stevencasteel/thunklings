@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // One verification gate. Everything runs side by side and any failure fails the gate:
 //   syntax and script list, lint, screenshots of every scenario, bots playing whole runs in the
-//   browser, and the headless balance runs. Zero console errors, failed requests or stuck runs.
+//   browser, staged scenes for every bug that got fixed, and the headless balance runs. Zero console errors, failed requests or stuck runs.
 //   node tools/qa/check.js [outDir]
 'use strict';
 const { spawn } = require('child_process');
@@ -23,7 +23,8 @@ const unlisted = fs.readdirSync(path.join(ROOT, 'src')).filter((f) => f.endsWith
 if (missing.length || unlisted.length) { console.error(`index.html is out of step with src/: missing ${missing}, not loaded ${unlisted}`); process.exit(1); }
 
 Promise.all([
-  run('lint', [qa('node_modules/eslint/bin/eslint.js'), '--max-warnings', '0', '-c', 'tools/qa/eslint.config.js', 'src', 'tools/promo.js', 'tools/qa/capture.js', 'tools/qa/check.js', 'tools/qa/balance.js']),
+  run('lint', [qa('node_modules/eslint/bin/eslint.js'), '--max-warnings', '0', '-c', 'tools/qa/eslint.config.js', 'src', 'tools/promo.js', 'tools/qa/capture.js', 'tools/qa/check.js', 'tools/qa/balance.js', 'tools/qa/rules.js']),
+  run('rules that once broke', [qa('rules.js')]),
   run('screenshots', [qa('capture.js'), out, '--no-soak']),
   run('whole runs in the browser', [qa('capture.js'), path.join(out, 'soak'), '--soak-only']),
   run('balance, 1 player', [qa('balance.js'), '1', '0.4', '12']),

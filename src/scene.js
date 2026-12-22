@@ -195,7 +195,7 @@
       const A = G.Art, FX = G.FX, t = g.t, dt = Math.min(0.1, Math.max(0, t - lastT)); lastT = t;
       if (!A.ready()) return;
       A.warm();
-      const want = g.king.hangry || g.phase === 'lost' ? 1 : 0; mood += (want - mood) * Math.min(1, dt * 3.5);
+      const want = g.king.hangry || g.phase === 'lost' || g.state === 'over' ? 1 : 0; mood += (want - mood) * Math.min(1, dt * 3.5);
       // plates go down in device pixels, unscaled whenever the camera isn't zooming
       const m = c.getTransform(), k = m.a / sc(), ox = Math.round(m.e - M * m.a), oy = Math.round(m.f - M * m.a);
       const bg = (kind, a, op, frac = 1) => {
