@@ -25,6 +25,7 @@ const ART = [ // file, width, height, crop height in game pixels, crop centre x,
   ['itch-cover.jpg', 1260, 1000, 186, 196, 226, 0.8, 0.9],
   ['og-image.jpg', 1200, 630, 172, 196, 226, 0.52, 0.88],
   ['key-art.jpg', 1920, 1080, 184, 200, 226, 0.5, 0.9],
+  ['itch-embed-bg.jpg', 960, 540, 150, 200, 226, 0, 0.88], // sits behind itch's Run button, so no wordmark
 ];
 
 (async () => {
@@ -55,6 +56,7 @@ const ART = [ // file, width, height, crop height in game pixels, crop centre x,
       const x = Math.max(0, Math.min(G.W - cw, cx - cw / 2));
       c.imageSmoothingQuality = 'high'; c.drawImage(src, x * S, (bottom - ch) * S, cw * S, ch * S, 0, 0, w, h);
       const top = c.createLinearGradient(0, 0, 0, h * 0.5); top.addColorStop(0, 'rgba(12,5,26,0.72)'); top.addColorStop(1, 'rgba(12,5,26,0)'); c.fillStyle = top; c.fillRect(0, 0, w, h * 0.5);
+      if (!logo) { c.fillStyle = 'rgba(12,5,26,0.3)'; c.fillRect(0, 0, w, h); return o.toDataURL('image/jpeg', q); }
       const im = G.IMG.logo, lw = w * logo, lh = (lw * im.height) / im.width; c.drawImage(im, (w - lw) / 2, h * 0.03, lw, lh);
       return o.toDataURL('image/jpeg', q);
     }, [w, h, ch, cx, bottom, logo, q]));

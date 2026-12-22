@@ -62,4 +62,8 @@ perch stick drawn above it, which was cropped off. The blob's size reference is
 `walk2` (walk1 is the squashed pose).
 
 `assets/shelf/` holds painted art the current game no longer draws (floor strip, Quake Stone, coin,
-single-pose fallbacks). It isn't loaded and can be left out of builds.
+single-pose fallbacks), and `assets/shelf/promo/` the original painted key art and itch images, which
+show the first version of the game. None of it is loaded, and it can be left out of builds.
+
+Made from the painted art, not generated: `p1_hat` and `p2_hat` are cut from the idle frames, and
+`logo.webp` had the grey fringe around its outline removed.
