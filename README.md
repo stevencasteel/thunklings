@@ -49,32 +49,49 @@ python3 -m http.server 8000
 * **itch.io**: build the upload zip and replace the HTML5 file on the itch edit page:
 
 ```bash
-zip -qr promo/thunklings-html5.zip index.html favicon.png src assets -x '*.DS_Store' -x 'assets/PROMPTS.md' -x 'assets/shelf/*'
+zip -qr promo/thunklings-html5.zip index.html favicon.png src assets -x '*.DS_Store'
 ```
 
 ## Layout
 
+Plain scripts on one global, `G`, loaded in order by `index.html`. No bundler, and it works from `file://`.
+The rules never call the presentation: they emit events, and sound, effects and interface listen.
+
 ```
-index.html       canvas + script tags (plain scripts, works from file://)
-src/config.js    every tunable: waves, critters, king, courses, gifts
-src/events.js    tiny event bus: rules emit, presentation listens
-src/drum.js      the elastic ground: travelling pulses, echoes, claps, ice
-src/actors.js    Thunklings, critters, falling rocks
-src/king.js      Gorgemaw: tongue, appetite, rampage
-src/game.js      courses, belly, gifts, scoring, state machine
-src/bot.js       small AI: plays the title screen and the balance tests
-src/sprites.js   loads and bakes the painted art, draws every actor
-src/scene.js     cave, bending stone, perches, warnings, draw order
-src/fx.js        particles, light, camera
-src/ui.js        HUD, floating words, title and end screens
-src/audio.js     drum-circle score and effects, all synthesised
-src/input.js     keyboard, gamepad, touch, mouse
-src/main.js      fixed-timestep loop and scaling
-src/qa.js        ?qa=1 test bridge (inert otherwise)
-tools/           art-processing scripts, and promo.js, which stages the store art
-tools/qa/        test gate: syntax, lint, screenshots, bot playthroughs
+index.html       the canvas, and every script in load order
+src/core/        event bus, maths, lists, storage
+src/config/      every number you might tune: arena, actors, courses, gifts
+src/sim/         the rules. No drawing, no sound, runs headless
+  drum             the elastic ground: waves, echoes, claps, ice
+  thunkling        the player
+  critters/        what they share, then one file per species
+  king, tongue     appetite, catching, rampage
+  kitchen          what walks in, and when
+  gift-table       gifts between courses
+  game             ties it together: courses, belly, hearts, score
+  autopilot        plays the title screen and the balance runs
+src/input/       keyboard, pointer (touch and mouse), gamepads, combined in controls
+src/audio/       synth (voices), sounds (one per event), score (the music), audio (on, off, mute)
+src/render/      surface, images, sprites, light; actors/ and world/ painters; scene (draw order)
+src/effects/     particles, camera, and which event causes what
+src/ui/          text, icons, messages, hud, screens
+src/app/         session (pause, menus) and main (the loop)
+src/dev/qa.js    test bridge, inert unless the address has ?qa=1
+assets/          the art the game loads. A picture's name in code is its path: 'king/walk1'
+art/             how the art was made, and painted art the game no longer uses
+tools/qa/        the checks    tools/art/ image processing    tools/promo.js store pictures
 DESIGN.md        why it is the way it is
 ```
+
+### Where to change things
+
+| To... | go to |
+|---|---|
+| tune anything | `src/config/` |
+| add a critter | a spec in `config/actors.js`, a file in `sim/critters/`, its art in `render/actors/critter.js`, a place in a course |
+| add a gift | `config/gifts.js`, then ask `game.giftLevel('id')` where it matters |
+| add a sound or an effect | a function named after the event, in `audio/sounds.js` or `effects/effects.js` |
+| add a script | its folder, and a line in `index.html` (`check.js` tells you if you forget) |
 
 ## Tests
 
@@ -88,6 +105,6 @@ node tools/qa/balance.js 1 0.4 20  # headless balance: players, bot skill, runs
 
 ## Credits
 
-Painted art made with Nano Banana, see `assets/PROMPTS.md`. Fonts: Lilita One (Juan Montoreano) and
+Painted art made with Nano Banana, see `art/PROMPTS.md`. Fonts: Lilita One (Juan Montoreano) and
 Nunito (The Nunito Project Authors), SIL Open Font License 1.1, in `assets/fonts/`. Everything you
-hear is synthesised in `src/audio.js`.
+hear is synthesised in `src/audio/`.

@@ -20,20 +20,91 @@
 </head>
 <body>
   <canvas id="game"></canvas>
-  <script src="src/qa.js"></script>
-  <script src="src/config.js"></script>
-  <script src="src/events.js"></script>
-  <script src="src/audio.js"></script>
-  <script src="src/input.js"></script>
-  <script src="src/drum.js"></script>
-  <script src="src/actors.js"></script>
-  <script src="src/king.js"></script>
-  <script src="src/game.js"></script>
-  <script src="src/bot.js"></script>
-  <script src="src/sprites.js"></script>
-  <script src="src/fx.js"></script>
-  <script src="src/scene.js"></script>
-  <script src="src/ui.js"></script>
-  <script src="src/main.js"></script>
+  <!-- inert unless the address has ?qa=1; first, so it can seed Math.random -->
+  <script src="src/dev/qa.js"></script>
+
+  <!-- shared by every layer -->
+  <script src="src/core/events.js"></script>
+  <script src="src/core/math.js"></script>
+  <script src="src/core/lists.js"></script>
+  <script src="src/core/storage.js"></script>
+
+  <!-- every tunable number -->
+  <script src="src/config/arena.js"></script>
+  <script src="src/config/actors.js"></script>
+  <script src="src/config/courses.js"></script>
+  <script src="src/config/gifts.js"></script>
+
+  <!-- the rules: no drawing, no sound, no devices -->
+  <script src="src/sim/perches.js"></script>
+  <script src="src/sim/drum.js"></script>
+  <script src="src/sim/thunkling.js"></script>
+  <script src="src/sim/critters/critter.js"></script>
+  <script src="src/sim/critters/splitblob.js"></script>
+  <script src="src/sim/critters/tunneler.js"></script>
+  <script src="src/sim/critters/quillback.js"></script>
+  <script src="src/sim/critters/rimecrawler.js"></script>
+  <script src="src/sim/critters/cinderwisp.js"></script>
+  <script src="src/sim/critters/stingwing.js"></script>
+  <script src="src/sim/critters/dangler.js"></script>
+  <script src="src/sim/falling-rock.js"></script>
+  <script src="src/sim/tongue.js"></script>
+  <script src="src/sim/king.js"></script>
+  <script src="src/sim/records.js"></script>
+  <script src="src/sim/kitchen.js"></script>
+  <script src="src/sim/gift-table.js"></script>
+  <script src="src/sim/autopilot.js"></script>
+  <script src="src/sim/game.js"></script>
+
+  <!-- devices -->
+  <script src="src/input/keyboard.js"></script>
+  <script src="src/input/pointer.js"></script>
+  <script src="src/input/gamepads.js"></script>
+  <script src="src/input/controls.js"></script>
+
+  <!-- who presses what, when -->
+  <script src="src/app/session.js"></script>
+
+  <!-- sound -->
+  <script src="src/audio/synth.js"></script>
+  <script src="src/audio/sounds.js"></script>
+  <script src="src/audio/score.js"></script>
+  <script src="src/audio/audio.js"></script>
+
+  <!-- pictures -->
+  <script src="src/render/surface.js"></script>
+  <script src="src/render/images.js"></script>
+  <script src="src/render/shapes.js"></script>
+  <script src="src/render/light.js"></script>
+  <script src="src/render/sprites.js"></script>
+  <script src="src/render/actors/crown.js"></script>
+  <script src="src/render/actors/thunkling.js"></script>
+  <script src="src/render/actors/critter.js"></script>
+  <script src="src/render/actors/king.js"></script>
+  <script src="src/render/actors/tongue.js"></script>
+  <script src="src/render/actors/falling-rock.js"></script>
+  <script src="src/render/world/cave.js"></script>
+  <script src="src/render/world/drum-skin.js"></script>
+  <script src="src/render/world/scenery.js"></script>
+  <script src="src/render/world/warnings.js"></script>
+
+  <!-- dust, light and camera moves -->
+  <script src="src/effects/camera.js"></script>
+  <script src="src/effects/particles.js"></script>
+  <script src="src/effects/effects.js"></script>
+
+  <!-- draw order -->
+  <script src="src/render/scene.js"></script>
+
+  <!-- words and meters -->
+  <script src="src/ui/text.js"></script>
+  <script src="src/ui/icons.js"></script>
+  <script src="src/ui/messages.js"></script>
+  <script src="src/ui/hud.js"></script>
+  <script src="src/ui/screens.js"></script>
+  <script src="src/ui/ui.js"></script>
+
+  <!-- go -->
+  <script src="src/app/main.js"></script>
 </body>
 </html>

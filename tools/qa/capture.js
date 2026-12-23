@@ -4,16 +4,16 @@
 //   node tools/qa/capture.js [outDir] [--only=04_mouthful,07_hangry] [--no-soak]
 //
 // Serves the repo on a random local port, opens index.html?qa=1 in headless Chromium at
-// 1920x1080 (4x), runs every QA scenario (src/qa.js), saves NN_name.png per
+// 1920x1080 (4x), runs every QA scenario (src/dev/qa.js), saves NN_name.png per
 // scenario plus telemetry.json, and exits non-zero on any console/page error or failed request.
 // Playwright must be resolvable (it is preinstalled in the cloud sandbox; locally: npm i -g playwright).
 'use strict';
-const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
 
-const ROOT = path.resolve(__dirname, '..', '..');
+const { ROOT } = require('../lib/project');
+const { serve } = require('../lib/serve');
 const args = process.argv.slice(2);
 const outDir = path.resolve(args.find((a) => !a.startsWith('--')) || path.join(ROOT, 'qa-out'));
 const only = (args.find((a) => a.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean);
@@ -21,25 +21,9 @@ const doSoak = !args.includes('--no-soak');
 const soakOnly = args.includes('--soak-only');
 const seed = +((args.find((a) => a.startsWith('--seed=')) || '').slice(7)) || 1337;
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' };
-
-function serve() {
-  return new Promise((resolve) => {
-    const srv = http.createServer((req, res) => {
-      const u = decodeURIComponent(req.url.split('?')[0]);
-      const f = path.join(ROOT, u === '/' ? 'index.html' : u);
-      if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end('not found'); return; }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-      fs.createReadStream(f).pipe(res);
-    });
-    srv.listen(0, '127.0.0.1', () => resolve(srv));
-  });
-}
-
 (async () => {
   fs.mkdirSync(outDir, { recursive: true });
-  const srv = await serve();
-  const port = srv.address().port;
+  const server = await serve();
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
 
@@ -62,7 +46,7 @@ function serve() {
   });
 
   const t0 = Date.now();
-  await page.goto(`http://127.0.0.1:${port}/index.html?qa=1&seed=${seed}`, { waitUntil: 'load' });
+  await page.goto(`${server.url}/index.html?qa=1&seed=${seed}`, { waitUntil: 'load' });
   const assets = await page.evaluate(() => window.QA.ready());
   const loadMs = Date.now() - t0;
 
@@ -98,9 +82,9 @@ function serve() {
   }
   if (soak) for (const r of soak.runs) if (r.end === 'play') pageErrors.push(`[soak] ${r.players}P skill ${r.skill} never finished (stuck at course ${r.course})`);
   const inPage = await page.evaluate(() => window.QA.log);
-  const canvas = await page.evaluate(() => ({ width: window.G.Main.canvas.width, height: window.G.Main.canvas.height, scale: window.G.Main.scale }));
+  const canvas = await page.evaluate(() => ({ width: window.G.Main.canvas.width, height: window.G.Main.canvas.height, scale: window.G.Surface.scale }));
   await browser.close();
-  srv.close();
+  server.close();
 
   const errorCount = consoleErrors.length + pageErrors.length + failedRequests.length + badResponses.length;
   const telemetry = {

@@ -2,22 +2,22 @@
 // Stages store art and screenshots with the game's own renderer, so promo always shows the real game.
 //   node tools/promo.js            writes promo/*.jpg, promo/itch-banner.png and promo/screens/*.jpg
 'use strict';
-const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
-const ROOT = path.resolve(__dirname, '..');
+const { ROOT } = require('./lib/project');
+const { serve } = require('./lib/serve');
 const OUT = path.join(ROOT, 'promo');
 
 // the money shot: one lash through a whole crowd, one Thunkling having regrets
 function stage() {
   const G = window.G, g = QA.begin(6, 2, { score: 0 });
   G.UI.draw = () => {}; g.king.x = 262; g.king.homeX = 262; g.king.dir = -1;
-  ['grub', 'blob', 'mole', 'grub', 'quill', 'grub'].forEach((t, i) => QA.put(t, 122 + i * 13, 1, t === 'quill' ? { state: 'dazed', dazeT: 3, soft: true } : {}));
-  g.players[1].x = 340; g.players[1].dir = -1;
-  QA.air(g.players[0], 96, 84); g.players[0].startSlam(g);
-  QA.until(() => g.king.tongue && g.king.tongue.caught.length >= 4, 3); G.FX.parts = G.FX.parts.filter((p) => p.k !== 'spark');
-  G.UI.words = []; QA.render();
+  ['grub', 'blob', 'mole', 'grub', 'quill', 'grub'].forEach((t, i) => QA.put(t, 122 + i * 13, 1, t === 'quill' ? { state: 'dazed', dazeLeft: 3, soft: true } : {}));
+  g.players[1].x = 340; g.players[1].facing = -1;
+  QA.air(g.players[0], 96, 84); g.players[0].startDive();
+  QA.until(() => g.king.tongue && g.king.tongue.caught.length >= 4, 3); G.Particles.clear('spark');
+  G.Messages.clear(); QA.render();
 }
 
 const SHOTS = { mouthful: '04_mouthful', hangry: '07_hangry', caught: '06_swallowed', burp: '09_burp', gifts: '10_gifts', coop: '11_coop_rush' };
@@ -29,15 +29,10 @@ const ART = [ // file, width, height, crop height in game pixels, crop centre x,
 ];
 
 (async () => {
-  const srv = http.createServer((q, r) => {
-    const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]));
-    if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); r.end(); return; }
-    r.end(fs.readFileSync(f));
-  }).listen(0, '127.0.0.1');
-  await new Promise((ok) => srv.on('listening', ok));
+  const server = await serve();
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 2592, height: 1458 } });
-  await page.goto(`http://127.0.0.1:${srv.address().port}/index.html?qa=1`);
+  await page.goto(`${server.url}/index.html?qa=1`);
   await page.evaluate(() => QA.ready());
   const save = (f, url) => fs.writeFileSync(path.join(OUT, f), Buffer.from(url.split(',')[1], 'base64'));
   fs.mkdirSync(path.join(OUT, 'screens'), { recursive: true });
@@ -57,13 +52,13 @@ const ART = [ // file, width, height, crop height in game pixels, crop centre x,
       c.imageSmoothingQuality = 'high'; c.drawImage(src, x * S, (bottom - ch) * S, cw * S, ch * S, 0, 0, w, h);
       const top = c.createLinearGradient(0, 0, 0, h * 0.5); top.addColorStop(0, 'rgba(12,5,26,0.72)'); top.addColorStop(1, 'rgba(12,5,26,0)'); c.fillStyle = top; c.fillRect(0, 0, w, h * 0.5);
       if (!logo) { c.fillStyle = 'rgba(12,5,26,0.3)'; c.fillRect(0, 0, w, h); return o.toDataURL('image/jpeg', q); }
-      const im = G.IMG.logo, lw = w * logo, lh = (lw * im.height) / im.width; c.drawImage(im, (w - lw) / 2, h * 0.03, lw, lh);
+      const im = G.Images.get('ui/logo'), lw = w * logo, lh = (lw * im.height) / im.width; c.drawImage(im, (w - lw) / 2, h * 0.03, lw, lh);
       return o.toDataURL('image/jpeg', q);
     }, [w, h, ch, cx, bottom, logo, q]));
   }
   // the wordmark on its own, for the itch page header
-  const b = await page.evaluate(() => { const o = document.createElement('canvas'); o.width = 1200; o.height = 342; o.getContext('2d').drawImage(G.IMG.logo, 0, 0); return o.toDataURL('image/png'); });
+  const b = await page.evaluate(() => { const o = document.createElement('canvas'); o.width = 1200; o.height = 342; o.getContext('2d').drawImage(G.Images.get('ui/logo'), 0, 0); return o.toDataURL('image/png'); });
   save('itch-banner.png', b);
-  await browser.close(); srv.close();
+  await browser.close(); server.close();
   console.log('promo art written');
 })().catch((e) => { console.error(e); process.exit(1); });
